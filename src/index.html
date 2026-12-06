@@ -13,6 +13,13 @@
     Element.prototype.attachShadow = function (options) {
       var area = make.call(this, options);
       if (this.localName.indexOf('tv-') === 0) window.tapeParts.set(this, area);
+      if (this.localName === 'tv-attribution-boundary') {
+        // TradingView's credit line sits 22 px under the prices, which makes the tape bottom-heavy: move it up 9 px.
+        // It stays whole, readable and clickable. (style.css gives .tape the matching height.)
+        var rule = document.createElement('style');
+        rule.textContent = '.bottom-link { margin-top: -9px; position: relative; }';
+        area.appendChild(rule);
+      }
       return area;
     };
   })();
