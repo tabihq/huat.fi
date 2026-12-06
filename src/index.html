@@ -23,7 +23,7 @@
 </div>
 
 <div class="editbar" id="editbar" hidden>
-  <span class="grow">Drag a tile by its title to move it and drag its bottom-right corner to resize it. A row is as tall as its tallest tile. Your layout is saved in this browser only.</span>
+  <span class="grow">Drag a tile by its title to move it, and drag its bottom-right corner to make it any size, larger or smaller. Tiles slot into the free space after the tile before them. Your layout is saved in this browser only.</span>
   <span id="hiddenlist"></span>
   <button type="button" class="ghost" id="resetlayout">Reset layout</button>
   <button type="button" id="donelayout">Done</button>
@@ -31,7 +31,7 @@
 
 <div class="dash">
 
-  <section class="box tall" data-id="idx" style="--w:5">
+  <section class="box tall" data-id="idx" style="--w:20">
     <div class="box-h"><b>Stock indices</b><span class="tag live">Live</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -60,7 +60,7 @@
     </div>
   </section>
 
-  <section class="box tall" data-id="map" style="--w:4">
+  <section class="box tall" data-id="map" style="--w:16">
     <div class="box-h"><b>S&amp;P 500 by sector</b><span class="tag">15 min late</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -72,7 +72,7 @@
     </div>
   </section>
 
-  <section class="box tall" data-id="mov" style="--w:3">
+  <section class="box tall" data-id="mov" style="--w:12">
     <div class="box-h"><b>US movers</b><span class="tag">15 min late</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -84,7 +84,7 @@
     </div>
   </section>
 
-  <section class="box" data-id="news" style="--w:3">
+  <section class="box" data-id="news" style="--w:12">
     <div class="box-h"><b>Market news</b><span class="tag">Headlines</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -96,7 +96,7 @@
     </div>
   </section>
 
-  <section class="box" data-id="feed" style="--w:3">
+  <section class="box" data-id="feed" style="--w:12">
     <div class="box-h"><b>Live headlines</b><span class="tags" id="feedtabs"><button type="button" class="tag" data-tab="bsky" aria-pressed="true">Bluesky</button><button type="button" class="tag" data-tab="tg" aria-pressed="false">Telegram</button><button type="button" class="tag" data-tab="x" aria-pressed="false">X list</button></span></div>
     <div class="box-b"><div class="pad">
       <div id="tab-bsky">
@@ -112,7 +112,7 @@
     </div></div>
   </section>
 
-  <section class="box" data-id="cal" style="--w:3">
+  <section class="box" data-id="cal" style="--w:12">
     <div class="box-h"><b>Economic calendar</b><span class="tags"><span class="tag" data-tz="short">Your local time</span><a class="tag" href="calendar">Full calendar</a></span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -124,7 +124,7 @@
     </div>
   </section>
 
-  <section class="box" data-id="hours" style="--w:3">
+  <section class="box" data-id="hours" style="--w:12">
     <div class="box-h"><b>Market hours</b><span class="tag">Your clock</span></div>
     <div class="box-b"><div class="pad">
       <table class="hours" id="hours"><tr><th class="l">Exchange</th><th>Time there</th><th class="l">Now</th><th class="l">Next</th></tr></table>
@@ -132,7 +132,7 @@
     </div></div>
   </section>
 
-  <section class="box" data-id="fx" style="--w:3">
+  <section class="box" data-id="fx" style="--w:12">
     <div class="box-h"><b>Currencies</b><span class="tag live">Live</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -155,7 +155,7 @@
     </div>
   </section>
 
-  <section class="box" data-id="com" style="--w:3">
+  <section class="box" data-id="com" style="--w:12">
     <div class="box-h"><b>Commodities</b><span class="tag live">Live</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -178,7 +178,7 @@
     </div>
   </section>
 
-  <section class="box" data-id="cry" style="--w:3">
+  <section class="box" data-id="cry" style="--w:12">
     <div class="box-h"><b>Crypto</b><span class="tag live">Live</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -200,7 +200,7 @@
     </div>
   </section>
 
-  <section class="box" data-id="fed" style="--w:3">
+  <section class="box" data-id="fed" style="--w:12">
     <div class="box-h"><b>Fed rate odds</b><span class="tag">{{fed_tag}}</span></div>
     <div class="box-b"><div class="pad fed">{{fed_tile}}</div></div>
   </section>
@@ -382,10 +382,10 @@
 // Edit layout: move, resize and hide tiles. The layout is kept in this browser (localStorage) and sent nowhere.
 // Tiles are reordered with the CSS "order" property, never moved in the page, so the live panels do not reload.
 (function () {
-  const KEY = 'huat.layout.1', GAP = 10;
+  const KEY = 'huat.layout.2', GAP = 10, COLS = 48, MINW = 6, MINH = 120, MAXH = 1600;   // widths are in 48ths of the row
   const dash = document.querySelector('.dash'), bar = document.getElementById('editbar'), hiddenList = document.getElementById('hiddenlist');
   const boxes = [...dash.querySelectorAll('.box')], ids = boxes.map(b => b.dataset.id), byId = {}, base = {};
-  boxes.forEach(b => { byId[b.dataset.id] = b; base[b.dataset.id] = +b.style.getPropertyValue('--w') || 4; });
+  boxes.forEach(b => { byId[b.dataset.id] = b; base[b.dataset.id] = +b.style.getPropertyValue('--w') || 16; });
   const title = id => byId[id].querySelector('.box-h b').textContent;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const mode = () => innerWidth <= 760 ? 'phone' : innerWidth <= 1320 ? 'mid' : 'big';
@@ -393,7 +393,13 @@
 
   function load() {
     let s = {};
-    try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+    try {
+      s = JSON.parse(localStorage.getItem(KEY));
+      if (!s) {   // a layout saved before the grid became finer measured widths in 12ths of the row
+        s = JSON.parse(localStorage.getItem('huat.layout.1')) || {};
+        if (s.w && typeof s.w === 'object') for (const id in s.w) s.w[id] *= 4;
+      }
+    } catch (e) { s = {}; }
     const order = (Array.isArray(s.order) ? s.order : []).filter((id, i, a) => byId[id] && a.indexOf(id) === i);
     // A tile added to the site after the layout was saved goes next to its usual neighbour.
     ids.forEach((id, i) => { if (!order.includes(id)) order.splice(i ? order.indexOf(ids[i - 1]) + 1 : 0, 0, id); });
@@ -401,18 +407,18 @@
   }
   let state = load();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
-  const width = id => clamp(Math.round(state.w[id] || base[id]), 3, 12);
+  const width = id => clamp(Math.round(state.w[id] || base[id]), MINW, COLS);
 
   function apply() {
     state.order.forEach((id, i) => {
       const b = byId[id], w = width(id);
       b.style.order = i;
       b.style.setProperty('--w', w);
-      b.classList.toggle('full', w >= 9);
-      if (state.h[id]) b.style.setProperty('--h', clamp(state.h[id], 200, 1400) + 'px'); else b.style.removeProperty('--h');
+      b.classList.toggle('full', w >= 36);
+      if (state.h[id]) b.style.setProperty('--r', Math.round((clamp(state.h[id], MINH, MAXH) + GAP) / 10)); else b.style.removeProperty('--r');
       b.hidden = state.hidden.includes(id);
       const size = b.querySelector('.csize');
-      if (size) size.textContent = (mode() === 'big' ? w + ' of 12 wide · ' : '') + Math.round(b.getBoundingClientRect().height) + ' px tall';
+      if (size) size.textContent = (mode() === 'big' ? Math.round(w / COLS * 100) + '% wide · ' : '') + Math.round(b.getBoundingClientRect().height) + ' px tall';
     });
     hiddenList.innerHTML = state.hidden.map(id => '<button type="button" class="ghost" data-show="' + id + '">+ ' + title(id) + '</button>').join(' ');
   }
@@ -426,9 +432,9 @@
   }
   function widen(id, by) {
     const w = width(id);
-    if (mode() === 'big') state.w[id] = clamp(w + by, 3, 12);
-    else if (by > 0 && w < 9) state.w[id] = 12;                       // on a laptop a tile is half a row or a whole row
-    else if (by < 0 && w >= 9) state.w[id] = Math.min(base[id], 6);
+    if (mode() === 'big') state.w[id] = clamp(w + 2 * Math.sign(by), MINW, COLS);
+    else if (by > 0 && w < 36) state.w[id] = COLS;                     // on a laptop a tile is half a row or a whole row
+    else if (by < 0 && w >= 36) state.w[id] = Math.min(base[id], 24);
   }
   const heightNow = id => Math.round(byId[id].getBoundingClientRect().height / 10) * 10;
 
@@ -449,8 +455,8 @@
       if (act === 'fwd') step(id, 1);
       if (act === 'narrow') widen(id, -1);
       if (act === 'wide') widen(id, 1);
-      if (act === 'short') state.h[id] = clamp(heightNow(id) - 40, 200, 1400);
-      if (act === 'tall') state.h[id] = clamp(heightNow(id) + 40, 200, 1400);
+      if (act === 'short') state.h[id] = clamp(heightNow(id) - 40, MINH, MAXH);
+      if (act === 'tall') state.h[id] = clamp(heightNow(id) + 40, MINH, MAXH);
       if (act === 'hide') state.hidden.push(id);
       change();
     });
@@ -482,7 +488,7 @@
     const drop = () => { if (!b.classList.contains('moving')) return; b.classList.remove('moving'); cancelAnimationFrame(raf); change(); };
     grab.addEventListener('pointerup', drop); grab.addEventListener('pointercancel', drop);
 
-    // Drag the corner to resize: width snaps to the twelve columns, height to steps of 10 px.
+    // Drag the corner to resize: width moves in 48ths of the row (about 2% each), height in steps of 10 px.
     const grip = c.querySelector('.grip');
     let from = null;
     grip.addEventListener('pointerdown', e => {
@@ -493,9 +499,9 @@
     grip.addEventListener('pointermove', e => {
       if (!from) return;
       const dx = e.pageX - from.x, m = mode();
-      if (m === 'big') state.w[id] = clamp(from.w + Math.round(dx / ((from.row + GAP) / 12)), 3, 12);
+      if (m === 'big') state.w[id] = clamp(from.w + Math.round(dx / ((from.row + GAP) / COLS)), MINW, COLS);
       else if (m === 'mid' && Math.abs(dx) > from.row / 5) widen(id, dx);
-      state.h[id] = clamp(Math.round((from.h + e.pageY - from.y) / 10) * 10, 200, 1400);
+      state.h[id] = clamp(Math.round((from.h + e.pageY - from.y) / 10) * 10, MINH, MAXH);
       apply();
     });
     const let_go = () => { if (from) { from = null; b.classList.remove('moving'); change(); } };
@@ -515,7 +521,7 @@
   edit.addEventListener('click', () => editing(!document.body.classList.contains('editing')));
   document.getElementById('donelayout').addEventListener('click', () => editing(false));
   document.getElementById('resetlayout').addEventListener('click', () => {
-    try { localStorage.removeItem(KEY); } catch (e) {}
+    try { localStorage.removeItem(KEY); localStorage.removeItem('huat.layout.1'); } catch (e) {}
     state = load(); apply();
   });
   hiddenList.addEventListener('click', e => {
