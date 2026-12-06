@@ -442,6 +442,7 @@ def build_fed(now: datetime) -> tuple[str, str]:
 # written into the home page with a link back to each post. To change the channels, edit this list.
 TELEGRAM = [  # (channel name in its t.me address, name shown)
     ("financialjuice", "FinancialJuice"),        # the channel FinancialJuice itself runs
+    ("WatcherGuru", "Watcher Guru"),             # carries Telegram's verified mark
     ("unfolded", "unfolded."),                   # run by @cryptounfolded on X (the channel links to that account)
     ("walter_bloomberg", "Walter Bloomberg"),    # small channel in the style of @DeItaone on X; not confirmed to be his
 ]
