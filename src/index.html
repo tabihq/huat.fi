@@ -97,12 +97,16 @@
   </section>
 
   <section class="box" data-id="feed" style="--w:3">
-    <div class="box-h"><b>Live headlines</b><span class="tags" id="feedtabs"><button type="button" class="tag" data-tab="bsky" aria-pressed="true">Bluesky</button><button type="button" class="tag" data-tab="x" aria-pressed="false">X list</button></span></div>
+    <div class="box-h"><b>Live headlines</b><span class="tags" id="feedtabs"><button type="button" class="tag" data-tab="bsky" aria-pressed="true">Bluesky</button><button type="button" class="tag" data-tab="tg" aria-pressed="false">Telegram</button><button type="button" class="tag" data-tab="x" aria-pressed="false">X list</button></span></div>
     <div class="box-b"><div class="pad">
       <div id="tab-bsky">
         <div class="chips" id="feedsrc"></div>
         <div id="feedlist"><p class="note">Loading headlines…</p></div>
         <p class="note"><span id="feedtime"></span>Posts are read from Bluesky by your own browser, newest first. Click a name above to switch a source on or off. Polymarket's are an unofficial copy of its X account, so check anything important at the source.</p>
+      </div>
+      <div id="tab-tg" hidden>
+        <div id="tglist"></div>
+        <p class="note">Posts from the public Telegram channels of FinancialJuice, unfolded. and Walter Bloomberg, newest first, as read <time data-local datetime="{{built_iso}}">when this page was built</time>. They are collected about every 20 minutes, so the newest posts can be missing. The Walter Bloomberg channel is not confirmed to be run by the X account of that name.</p>
       </div>
       <div id="tab-x" hidden></div>
     </div></div>
@@ -264,6 +268,16 @@
       chips.appendChild(b);
     }
   }
+  function rowFor(p) {   // one post: its text, then who posted it and how long ago, linking to the post itself
+    const row = document.createElement('div'), text = document.createElement('p'), by = document.createElement('a'), name = document.createElement('b');
+    row.className = 'post';
+    text.textContent = p.text;
+    by.href = p.url; by.target = '_blank'; by.rel = 'noopener nofollow';
+    name.textContent = p.name;
+    by.append(name, ' · ' + ago(p.t));
+    row.append(text, by);
+    return row;
+  }
   function draw() {
     const all = on.flatMap(h => posts[h] || []).sort((a, b) => b.t - a.t);
     if (!all.length) {
@@ -272,17 +286,7 @@
       return;
     }
     list.textContent = '';
-    for (const p of all) {
-      const row = document.createElement('div'), text = document.createElement('p'), by = document.createElement('a');
-      row.className = 'post';
-      text.textContent = p.text;
-      by.href = p.url; by.target = '_blank'; by.rel = 'noopener nofollow';
-      const name = document.createElement('b');
-      name.textContent = p.name;
-      by.append(name, ' · ' + ago(p.t));
-      row.append(text, by);
-      list.appendChild(row);
-    }
+    for (const p of all) list.appendChild(rowFor(p));
   }
   async function fetchOne(handle) {
     try {
@@ -321,7 +325,16 @@
   tick(); setInterval(tick, 120000);
   document.addEventListener('visibilitychange', tick);
 
-  // Second tab: a list of accounts on X, shown with X's own embed. X's script is only fetched if this tab is opened.
+  // Telegram tab: posts collected when the site was built (browsers may not read Telegram's pages from another site).
+  const TG = {{tg_posts}}, tgList = document.getElementById('tglist'), paneT = document.getElementById('tab-tg');
+  function drawTg() {
+    tgList.textContent = '';
+    if (!TG.length) tgList.innerHTML = '<p class="note">No Telegram posts could be collected the last time this page was built.</p>';
+    for (const p of TG) tgList.appendChild(rowFor(p));
+  }
+  setInterval(() => { if (!paneT.hidden && !document.hidden) drawTg(); }, 60000);   // keeps the "5 min ago" labels true
+
+  // Third tab: a list of accounts on X, shown with X's own embed. X's script is only fetched if this tab is opened.
   // Tested 6 Dec 2026: X answers with an empty page for lists (and "rate limit exceeded" for single accounts), signed in
   // or not, so this tab normally ends on its fallback message. It is kept so the list shows up if X starts answering again.
   const LIST = '2129576033745834074', LIST_URL = 'https://x.com/i/lists/' + LIST;
@@ -357,13 +370,13 @@
       .then(() => setTimeout(settle, 2000)).catch(() => { slot.innerHTML = ''; settle(); });
   }
   function tab(name) {
-    paneB.hidden = name !== 'bsky'; paneX.hidden = name !== 'x';
+    paneB.hidden = name !== 'bsky'; paneT.hidden = name !== 'tg'; paneX.hidden = name !== 'x';
     tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === name));
     try { localStorage.setItem('huat.feedtab', name); } catch (e) {}
-    if (name === 'x') showX(); else tick();
+    if (name === 'x') showX(); else if (name === 'tg') drawTg(); else tick();
   }
   tabs.addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) tab(b.dataset.tab); });
-  try { if (localStorage.getItem('huat.feedtab') === 'x') tab('x'); } catch (e) {}
+  try { const was = localStorage.getItem('huat.feedtab'); if (was === 'x' || was === 'tg') tab(was); } catch (e) {}
 })();
 
 // Edit layout: move, resize and hide tiles. The layout is kept in this browser (localStorage) and sent nowhere.

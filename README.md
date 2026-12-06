@@ -4,14 +4,14 @@ The pages behind [huat.fi](https://huat.fi). A free market dashboard made of pla
 
 ## How it works
 
-`build.py` downloads the day's data and writes the finished pages into `site/`. A scheduled job (`.github/workflows/publish.yml`) runs it every hour on weekdays and publishes the result with GitHub Pages.
+`build.py` downloads the day's data and writes the finished pages into `site/`. A scheduled job (`.github/workflows/publish.yml`) runs it every 20 minutes and publishes the result with GitHub Pages.
 
 | Page | Where the data comes from |
 |---|---|
 | Yield curve, bond calculator | U.S. Department of the Treasury, daily par yield curve rates |
 | Currency board | European Central Bank euro reference rates, via the Frankfurter API |
 | Fed rate odds (home page) | Prices from Kalshi's public market-data address, read when the site is built and shown with their source and time. If they cannot be read: this site's own rougher estimate from U.S. Treasury daily bill rates and the effective federal funds rate (Federal Reserve Bank of New York) |
-| Live headlines (home page) | Public posts of a few news accounts, read from Bluesky's public address by the visitor's browser; a second tab shows a list on X with X's own embed |
+| Live headlines (home page) | Public posts of a few news accounts, read from Bluesky's public address by the visitor's browser; a Telegram tab with the latest posts of a few public Telegram channels, read from their public preview pages when the site is built; an X tab that tries a list on X with X's own embed |
 | Home-page market panels (indices, sector map, movers, news, currencies, commodities, crypto), price chart, stock screener, economic calendar | TradingView's embeddable widgets (they load their own data in the visitor's browser) |
 | Four exact stock scans | Links to Finviz's free screener |
 

@@ -21,6 +21,7 @@ import shutil
 import sys
 from datetime import date, datetime, timedelta, timezone
 from html import escape
+from html.parser import HTMLParser
 from pathlib import Path
 
 import requests
@@ -435,6 +436,85 @@ def build_fed(now: datetime) -> tuple[str, str]:
     return "Estimate", fed_tile(est)
 
 
+# ---------------------------------------------------------------- headlines from Telegram
+# Public Telegram channels have a web preview (t.me/s/<channel>) that anyone can open without an account. Browsers are
+# not allowed to load it from another site's page, so the latest posts are read here, when the site is built, and
+# written into the home page with a link back to each post. To change the channels, edit this list.
+TELEGRAM = [  # (channel name in its t.me address, name shown)
+    ("financialjuice", "FinancialJuice"),        # the channel FinancialJuice itself runs
+    ("unfolded", "unfolded."),                   # run by @cryptounfolded on X (the channel links to that account)
+    ("walter_bloomberg", "Walter Bloomberg"),    # small channel in the style of @DeItaone on X; not confirmed to be his
+]
+# Checked and left out: "PolymarketIntel" and "KalshiPolitics" on Telegram are not the X accounts of those names (the
+# first posts crypto scams). Look at a channel's recent posts before adding it here: anyone can take any name.
+
+
+class TelegramPreview(HTMLParser):
+    """Pulls (post address, time, text) out of a channel's preview page."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.posts, self.cur, self.depth = [], None, 0   # depth > 0 while inside the text of a post
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        cls = a.get("class") or ""
+        if tag == "div" and a.get("data-post"):
+            self.cur = {"post": a["data-post"], "text": [], "time": None}
+            self.posts.append(self.cur)
+        elif self.cur is None:
+            return
+        elif self.depth:
+            if tag == "div":
+                self.depth += 1
+            elif tag == "br":
+                self.cur["text"].append(" ")
+        elif tag == "div" and "js-message_text" in cls.split():
+            self.depth = 1
+            self.cur["text"] = []   # a post that quotes another carries two text blocks; the last one is its own
+        elif tag == "time" and a.get("datetime") and self.cur["time"] is None:
+            self.cur["time"] = a["datetime"]
+
+    def handle_endtag(self, tag):
+        if self.depth and tag == "div":
+            self.depth -= 1
+
+    def handle_data(self, data):
+        if self.depth and self.cur is not None:
+            self.cur["text"].append(data)
+
+
+def telegram_posts(now: datetime) -> list[dict]:
+    """Recent posts of every channel in TELEGRAM, newest first. A channel that cannot be read is skipped."""
+    out = []
+    for channel, name in TELEGRAM:
+        try:
+            r = requests.get(f"https://t.me/s/{channel}", headers=UA, timeout=45, allow_redirects=False)
+            r.raise_for_status()
+            if r.status_code != 200:
+                raise RuntimeError(f"no public preview (HTTP {r.status_code})")
+            page = TelegramPreview()
+            page.feed(r.text)
+        except Exception as err:   # noqa: BLE001 - one channel failing must not take the site down
+            print(f"Telegram: {channel} skipped ({err})", file=sys.stderr)
+            continue
+        rows = []
+        for post in page.posts:
+            text = re.sub(r"\s+", " ", "".join(post["text"])).strip()
+            if not text or not post["time"] or not re.fullmatch(r"[A-Za-z0-9_]+/\d+", post["post"]):
+                continue
+            try:
+                when = datetime.fromisoformat(post["time"])
+            except ValueError:
+                continue
+            if len(text) > 420:
+                text = text[:420].rsplit(" ", 1)[0] + "…"
+            rows.append({"t": int(when.timestamp() * 1000), "text": text, "name": name, "url": "https://t.me/" + post["post"]})
+        out += sorted(rows, key=lambda x: -x["t"])[:15]
+    print(f"Telegram: {len(out)} posts from {len({x['name'] for x in out})} of {len(TELEGRAM)} channels")
+    return sorted(out, key=lambda x: -x["t"])
+
+
 # ---------------------------------------------------------------- assemble
 # Pages built around a live table or chart: they use the whole width and height of the screen.
 # The other pages keep a narrower column, which is easier to read.
@@ -474,6 +554,9 @@ def main():
         "{{fx_boards}}": build_fx(),
         "{{fed_tag}}": fed_tag,
         "{{fed_tile}}": fed_body,
+        # "<" is written as < so that no post text can end the script block it is placed in
+        "{{tg_posts}}": json.dumps(telegram_posts(now), ensure_ascii=False).replace("<", "\u003c"),
+        "{{built_iso}}": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     if OUT.exists():
         shutil.rmtree(OUT)
