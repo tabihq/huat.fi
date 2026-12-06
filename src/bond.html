@@ -1,0 +1,63 @@
+<h1>Bond calculator</h1>
+<p class="lead">Enter a bond's price, coupon and time to maturity. The sums run in your browser; nothing you type is sent anywhere.</p>
+
+<form class="bar" id="f">
+  <label>Price (per 100)<input class="num" id="price" type="number" step="0.01" min="1" value="97"></label>
+  <label>Coupon % a year<input class="num" id="coupon" type="number" step="0.001" min="0" value="5"></label>
+  <label>Years to maturity<input class="num" id="years" type="number" step="0.5" min="0.5" max="100" value="10"></label>
+  <label>Payments a year<select id="freq"><option value="2" selected>2 (US style)</option><option value="1">1 (European style)</option><option value="4">4</option></select></label>
+  <button type="submit">Calculate</button>
+</form>
+<div class="err down" id="err"></div>
+
+<div class="cards" id="cards"></div>
+<div class="panel"><div class="scrollx"><table id="explain"></table></div></div>
+<p class="note">Assumes the bond is bought on a coupon date (no accrued interest), pays back 100 at maturity, and that the price is the clean price. Treasury yields used for the spread: U.S. Department of the Treasury par yield curve for <span id="cdate"></span>, with a straight line between the two nearest maturities.</p>
+
+<script>
+(function () {
+  const CURVE = {{curve_json}};
+  const $ = id => document.getElementById(id);
+  function price(y, c, n, f) {          // y = yearly yield as a decimal, c = coupon per period, n = periods
+    let p = 0; const d = 1 + y / f;
+    for (let k = 1; k <= n; k++) p += c / Math.pow(d, k);
+    return p + 100 / Math.pow(d, n);
+  }
+  function solve(target, c, n, f) {     // bisection: price falls as yield rises
+    let lo = -0.5, hi = 2;
+    for (let i = 0; i < 200; i++) { const mid = (lo + hi) / 2; if (price(mid, c, n, f) > target) lo = mid; else hi = mid; }
+    return (lo + hi) / 2;
+  }
+  function treasury(years) {
+    const x = CURVE.years, y = CURVE.yields;
+    if (years <= x[0]) return y[0];
+    if (years >= x[x.length - 1]) return y[y.length - 1];
+    for (let i = 1; i < x.length; i++) if (years <= x[i]) return y[i - 1] + (y[i] - y[i - 1]) * (years - x[i - 1]) / (x[i] - x[i - 1]);
+  }
+  function run() {
+    const P = +$('price').value, cpn = +$('coupon').value, yrs = +$('years').value, f = +$('freq').value;
+    if (!(P > 0) || !(cpn >= 0) || !(yrs > 0) || yrs > 100) { $('err').textContent = 'Enter a price above 0, a coupon of 0 or more, and up to 100 years.'; return; }
+    $('err').textContent = '';
+    const n = Math.max(1, Math.round(yrs * f)), c = cpn / f, y = solve(P, c, n, f), d = 1 + y / f;
+    let mac = 0, conv = 0;
+    for (let k = 1; k <= n; k++) { const cf = c + (k === n ? 100 : 0), pv = cf / Math.pow(d, k); mac += (k / f) * pv; conv += k * (k + 1) * pv; }
+    mac /= P; conv /= (P * f * f * d * d);
+    const mod = mac / d, ty = treasury(n / f), spread = (y * 100 - ty) * 100, cur = cpn / P * 100;
+    const fall = -mod * 1 + 0.5 * conv * 0.01 * 1, rise = mod * 1 + 0.5 * conv * 0.01 * 1;
+    const card = (k, v, s) => '<div class="card"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="s">' + s + '</div></div>';
+    $('cards').innerHTML = card('Yield to maturity', (y * 100).toFixed(3) + '%', 'current yield ' + cur.toFixed(2) + '%')
+      + card('Duration', mod.toFixed(2), 'Macaulay ' + mac.toFixed(2) + ' years')
+      + card('Convexity', conv.toFixed(1), 'the curve in the price line')
+      + card('Spread over Treasuries', (spread >= 0 ? '+' : '') + spread.toFixed(0) + ' bp', 'Treasury ' + ty.toFixed(2) + '% at ' + (n / f) + ' years');
+    const row = (a, b) => '<tr><td class="l"><b>' + a + '</b></td><td class="wrap">' + b + '</td></tr>';
+    $('explain').innerHTML = '<tr><th class="l">Measure</th><th class="l">In plain words</th></tr>'
+      + row('Yield to maturity ' + (y * 100).toFixed(2) + '%', 'If you buy at ' + P + ' and hold to the end, you earn about ' + (y * 100).toFixed(2) + '% a year, counting the coupons and the ' + (P < 100 ? 'gain' : 'loss') + ' from ' + P + ' back to 100.')
+      + row('Duration ' + mod.toFixed(2), 'If yields rise by 1 percentage point the price falls about ' + Math.abs(fall).toFixed(1) + '%; if they fall by 1 point it rises about ' + rise.toFixed(1) + '%. On average you wait ' + mac.toFixed(1) + ' years for your money.')
+      + row('Convexity ' + conv.toFixed(1), 'The price gains a little more when yields fall than it loses when they rise. The bigger this number, the bigger that cushion.')
+      + row('Spread ' + (spread >= 0 ? '+' : '') + spread.toFixed(0) + ' bp', 'The bond pays ' + Math.abs(spread / 100).toFixed(2) + ' percentage points ' + (spread >= 0 ? 'more' : 'less') + ' than a US Treasury of the same length (' + ty.toFixed(2) + '%). That extra is the pay for taking more risk than lending to the US government.');
+  }
+  $('cdate').textContent = CURVE.date;
+  $('f').addEventListener('submit', e => { e.preventDefault(); run(); });
+  run();
+})();
+</script>

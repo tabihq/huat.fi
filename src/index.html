@@ -1,0 +1,26 @@
+<h1>A free market dashboard</h1>
+<p class="lead">The everyday screens of a professional terminal, rebuilt from free and open sources. No sign-up, no ads, no tracking by this site. Pick a tool:</p>
+
+<div class="tiles">
+  <a class="tile" href="chart.html"><b>Price chart</b><span>Daily candles with volume for any ticker, with a second ticker to compare against.</span></a>
+  <a class="tile" href="screener.html"><b>Stock screens</b><span>Four ready-made scans: quality growth, value, dividend income and momentum.</span></a>
+  <a class="tile" href="calendar.html"><b>Economic calendar</b><span>This week's releases for the US and the euro area, and why each one matters.</span></a>
+  <a class="tile" href="curve.html"><b>Yield curve</b><span>US Treasury yields from 1 month to 30 years: today, a month ago and a year ago.</span></a>
+  <a class="tile" href="bond.html"><b>Bond calculator</b><span>Yield to maturity, duration, convexity and the spread over Treasuries, in plain words.</span></a>
+  <a class="tile" href="fx.html"><b>Currency board</b><span>Major currencies against the dollar and the euro, with the change over a month.</span></a>
+</div>
+
+<h2>Yield curve today</h2>
+<div class="cards">{{curve_spreads}}</div>
+<p class="note">US Treasury yields for {{curve_date}}. {{curve_summary}} <a href="curve.html">See the curve</a>.</p>
+
+<h2>Good free sites for the rest</h2>
+<div class="panel"><div class="scrollx"><table>
+  <tr><th class="l">For</th><th class="l">Site</th><th class="l">What you get</th></tr>
+  <tr><td class="l">World and market news</td><td class="l"><a href="https://finance.worldmonitor.app" rel="noopener" target="_blank">World Monitor (finance)</a></td><td class="wrap">Live headlines, markets and central-bank panels on one screen.</td></tr>
+  <tr><td class="l">Company filings</td><td class="l"><a href="https://www.sec.gov/edgar/search/" rel="noopener" target="_blank">SEC EDGAR</a></td><td class="wrap">Every annual and quarterly report of US-listed companies, straight from the regulator.</td></tr>
+  <tr><td class="l">Who owns a stock</td><td class="l"><a href="https://13f.info" rel="noopener" target="_blank">13f.info</a></td><td class="wrap">Holdings of large funds from their quarterly 13F filings. Up to about 45 days old when published.</td></tr>
+  <tr><td class="l">Insider trades</td><td class="l"><a href="http://openinsider.com" rel="noopener" target="_blank">OpenInsider</a></td><td class="wrap">Purchases and sales by company directors and officers.</td></tr>
+  <tr><td class="l">Options prices</td><td class="l"><a href="https://www.cboe.com/delayed_quotes/" rel="noopener" target="_blank">Cboe delayed quotes</a></td><td class="wrap">Calls and puts with volume, open interest and implied volatility, delayed about 15 minutes.</td></tr>
+  <tr><td class="l">Fed rate odds</td><td class="l"><a href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" rel="noopener" target="_blank">CME FedWatch</a></td><td class="wrap">What futures traders expect from the next Federal Reserve meetings.</td></tr>
+</table></div></div>

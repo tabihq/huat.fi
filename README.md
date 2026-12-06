@@ -1,0 +1,32 @@
+# huat.fi
+
+The pages behind [huat.fi](https://huat.fi). A free market dashboard made of plain web pages: price chart, stock screens, economic calendar, US Treasury yield curve, bond calculator and currency board. No server, no sign-up, no ads.
+
+## How it works
+
+`build.py` downloads the day's data and writes the finished pages into `site/`. A scheduled job (`.github/workflows/publish.yml`) runs it twice each weekday and publishes the result with GitHub Pages.
+
+| Page | Where the data comes from |
+|---|---|
+| Yield curve, bond calculator | U.S. Department of the Treasury, daily par yield curve rates |
+| Currency board | European Central Bank euro reference rates, via the Frankfurter API |
+| Price chart, economic calendar | TradingView's embeddable widgets (they load their own data in the visitor's browser) |
+| Stock screens | Links to Finviz's free screener |
+
+The bond calculator does its sums in the visitor's browser.
+
+## Build it on your own computer
+
+```
+pip install -r requirements.txt
+python build.py
+```
+
+Then open `site/index.html`, or double-click `preview.bat` on Windows.
+
+## Editing
+
+- Page text and layout: the files in `src/`.
+- Site name, currencies, maturities: the top of `build.py`.
+
+Nothing here is investment advice. Data can be late, revised or wrong.
