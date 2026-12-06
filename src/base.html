@@ -5,11 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}} · {{site}}</title>
 <meta name="description" content="A free market dashboard: price charts, stock screens, economic calendar, US yield curve, bond calculator and currency board. No sign-up, no ads.">
+<link rel="canonical" href="{{canonical}}">
 <link rel="stylesheet" href="style.css">
+<script>
+// Old links that end in .html still open; this tidies the address bar to the clean form (/chart.html -> /chart).
+(function () {
+  var p = location.pathname;
+  if (/\.html$/.test(p)) history.replaceState(null, '', p.replace(/(?:index)?\.html$/, '') + location.search + location.hash);
+})();
+</script>
 </head>
 <body>
 <header>
-  <a class="brand" href="index.html">{{site}}</a>
+  <a class="brand" href="./">{{site}}</a>
   <nav>{{nav}}</nav>
 </header>
 <main>

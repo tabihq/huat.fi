@@ -6,4 +6,4 @@ set "PY=python"
 if exist "..\.venv\Scripts\python.exe" set "PY=..\.venv\Scripts\python.exe"
 "%PY%" build.py || (pause & exit /b 1)
 start "" http://127.0.0.1:8790/
-"%PY%" -m http.server 8790 --bind 127.0.0.1 --directory site
+"%PY%" serve.py 8790

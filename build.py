@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 SRC, OUT = HERE / "src", HERE / "site"
 UA = {"User-Agent": "finance-dashboard-static-build/1.0 (python-requests)"}
 SITE_NAME = "huat.fi"
+SITE_URL = "https://huat.fi"   # used for the "canonical" address search engines are told about
 
 PAGES = [  # (file, nav label, page title)
     ("index.html", "Home", "Free market dashboard"),
@@ -210,11 +211,18 @@ def build_fx() -> str:
 
 
 # ---------------------------------------------------------------- assemble
+def clean(file: str) -> str:
+    """The address a page is linked by: no .html ("chart.html" -> "chart", the home page -> "./").
+    The files keep their .html names; the web host serves chart.html when /chart is asked for."""
+    return "./" if file == "index.html" else file.removesuffix(".html")
+
+
 def render(file: str, title: str, body: str, built: str) -> str:
-    nav = "".join(f'<a href="{f}"{" class=on" if f == file else ""}>{escape(label)}</a>' for f, label, _ in PAGES if f != "index.html")
+    nav = "".join(f'<a href="{clean(f)}"{" class=on" if f == file else ""}>{escape(label)}</a>' for f, label, _ in PAGES if f != "index.html")
+    canonical = SITE_URL + "/" + ("" if file == "index.html" else clean(file))
     base = (SRC / "base.html").read_text(encoding="utf-8")
     return (base.replace("{{title}}", escape(title)).replace("{{site}}", SITE_NAME).replace("{{nav}}", nav)
-            .replace("{{content}}", body).replace("{{built}}", built))
+            .replace("{{canonical}}", canonical).replace("{{content}}", body).replace("{{built}}", built))
 
 
 def main():

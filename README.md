@@ -22,7 +22,9 @@ pip install -r requirements.txt
 python build.py
 ```
 
-Then open `site/index.html`, or double-click `preview.bat` on Windows.
+Then run `python serve.py` and open http://127.0.0.1:8790/, or double-click `preview.bat` on Windows.
+
+Pages link to each other without `.html` (`/chart`, not `/chart.html`). GitHub Pages serves `chart.html` for `/chart` by itself; `serve.py` does the same on your own computer.
 
 ## Editing
 
