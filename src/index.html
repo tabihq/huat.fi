@@ -182,15 +182,14 @@
     <!-- The 15 largest coins by market value on 7 Dec 2026 (CoinGecko ranking, stablecoins included), then two picks.
          One coin in that ranking has no price on TradingView and is left out: Figure Heloc (8th). The list is fixed;
          it does not follow the ranking by itself. Each symbol was checked to show a live price in this widget.
-         TOTAL is TradingView's figure for the value of all coins together. -->
+         The Market group: TOTAL is TradingView's figure for the value of all coins together, TOTAL2 the same without
+         Bitcoin, BTC.D Bitcoin's share of the total in percent, DXY the US dollar index. -->
     <div class="box-h"><b>Crypto</b><span class="tag live">Live</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
         <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
         <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
         {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": true, "colorTheme": "dark", "locale": "en", "symbolsGroups": [
-          {"name": "Whole market", "symbols": [
-            {"name": "CRYPTOCAP:TOTAL", "displayName": "TOTAL"}]},
           {"name": "Top 15 by market value", "symbols": [
             {"name": "COINBASE:BTCUSD", "displayName": "BTC"},
             {"name": "COINBASE:ETHUSD", "displayName": "ETH"},
@@ -207,6 +206,11 @@
             {"name": "COINBASE:USDSUSD", "displayName": "USDS"},
             {"name": "COINBASE:LINKUSD", "displayName": "LINK"},
             {"name": "WHITEBIT:WBTUSDT", "displayName": "WBT"}]},
+          {"name": "Market", "symbols": [
+            {"name": "CRYPTOCAP:TOTAL", "displayName": "TOTAL"},
+            {"name": "CRYPTOCAP:TOTAL2", "displayName": "TOTAL2"},
+            {"name": "CRYPTOCAP:BTC.D", "displayName": "BTC.D"},
+            {"name": "CAPITALCOM:DXY", "displayName": "DXY"}]},
           {"name": "Watchlist", "symbols": [
             {"name": "KRAKEN:XMRUSD", "displayName": "XMR"},
             {"name": "KRAKEN:TELUSD", "displayName": "TEL"}]}
