@@ -1,3 +1,5 @@
 # The built pages are made fresh on every publish, so they are not stored.
 site/
 __pycache__/
+# Slow-moving figures kept between builds, so their sources are asked only a few times a day.
+.cache/

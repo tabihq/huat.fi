@@ -198,6 +198,7 @@
         </script>
       </div>
     </div>
+    {{btc_line}}
   </section>
 
   <section class="box" data-id="fed" style="--w:12">
@@ -644,6 +645,19 @@
 </script>
 
 <script>
+// "Since bottom" in the Crypto tile: the page is rebuilt often, but counting from the visitor's own clock keeps the
+// number of days right in a tab that has been left open.
+(function () {
+  document.querySelectorAll('[data-since]').forEach(function (el) {
+    function show() {
+      var now = new Date(), n = Math.round((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - Date.parse(el.getAttribute('data-since'))) / 864e5);
+      if (n >= 0) el.textContent = n + (n === 1 ? ' day' : ' days');
+    }
+    show();
+    setInterval(show, 600000);
+  });
+})();
+
 // Market hours: worked out from the visitor's own clock, no data needed.
 // [name, time zone, trading sessions in minutes after local midnight]
 (function () {

@@ -16,6 +16,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import sys
@@ -518,6 +519,176 @@ def telegram_posts(now: datetime) -> list[dict]:
     return sorted(out, key=lambda x: -x["t"])
 
 
+# ---------------------------------------------------------------- Bitcoin on-chain line (foot of the Crypto tile)
+# Realized price, CVDD, balanced price, days since the low and the next halving. These move once a day at most, and
+# BGeometrics allows 10 requests an hour and 15 a day, so the figures are kept in a small file between builds
+# (.cache/onchain.json; GitHub carries it from one run to the next) and fetched again only when it has gone stale.
+#
+# CVDD and balanced price are worked out here with the usual formulas, from one running total:
+#     total    = sum over every day so far of (coin-days destroyed that day x that day's price)
+#     transfer price = total / (days since the first block x coins in circulation)
+#     CVDD           = total / (days since the first block x 6,000,000)     (Willy Woo's definition)
+#     balanced price = realized price - transfer price                      (David Puell's definition)
+# BGeometrics' series named "cvdd" is in fact the transfer price: multiplied back by days and supply it matches the
+# sum of its own coin-days-destroyed series times price to within 0.2% (checked over Dec 2022 to Dec 2026). So the
+# CVDD shown is that series x supply / 6,000,000. BGeometrics' own "balanced-price" series follows another recipe
+# and comes out far lower than the widely quoted one, so it is not used.
+BG_API = "https://bitcoin-data.com/v1"                  # BGeometrics: transfer price (their "cvdd" series)
+CVDD_DIVISOR = 6_000_000
+CM_API = "https://community-api.coinmetrics.io/v4/timeseries/asset-metrics"   # Coin Metrics community data (CC BY-NC 4.0)
+CHAIN_APIS = ["https://mempool.space/api", "https://blockstream.info/api"]   # block height; the second is the stand-in
+ONCHAIN_CACHE = HERE / ".cache" / "onchain.json"
+ONCHAIN_FRESH = timedelta(hours=6)    # 4 refreshes a day x 1 BGeometrics request, well inside its daily limit
+ONCHAIN_RETRY = timedelta(hours=1)    # after a failed part, wait this long before asking again
+HALVING_EVERY = 210_000               # blocks between halvings
+
+
+def _bg_last(path: str, field: str) -> dict:
+    r = requests.get(f"{BG_API}/{path}/last", headers=UA, timeout=45)
+    r.raise_for_status()
+    j = r.json()
+    return {"v": float(j[field]), "d": j["d"]}
+
+
+def _coinmetrics() -> dict:
+    """Daily closes since 2020: the realized price (price divided by the market-value-to-realized-value ratio),
+    the highest close (every all-time high so far falls in this span) and the lowest close since it."""
+    r = requests.get(CM_API, params={"assets": "btc", "metrics": "PriceUSD,CapMVRVCur,SplyCur", "frequency": "1d",
+                                     "start_time": "2020-01-01", "page_size": 10000}, headers=UA, timeout=90)
+    r.raise_for_status()
+    raw = r.json()["data"]
+    rows = [(x["time"][:10], float(x["PriceUSD"]), float(x["CapMVRVCur"]) if x.get("CapMVRVCur") else None)
+            for x in raw if x.get("PriceUSD")]
+    if len(rows) < 1000:
+        raise RuntimeError(f"only {len(rows)} daily prices")
+    out = {}
+    top = max(range(len(rows)), key=lambda i: (rows[i][1], i))
+    out["ath"] = {"v": rows[top][1], "d": rows[top][0]}
+    out["low"] = None
+    if top < len(rows) - 1:
+        low = min(rows[top + 1:], key=lambda x: x[1])
+        out["low"] = {"v": low[1], "d": low[0]}
+    with_ratio = [x for x in rows[-10:] if x[2]]
+    if with_ratio:
+        d, price, ratio = with_ratio[-1]
+        out["realized"] = {"v": price / ratio, "d": d, "src": "Coin Metrics"}
+    coins = [(x["time"][:10], float(x["SplyCur"])) for x in raw[-10:] if x.get("SplyCur")]
+    if coins:
+        out["supply"] = {"v": coins[-1][1], "d": coins[-1][0]}
+    return out
+
+
+def _chain(now: datetime) -> dict:
+    """Current block height, and the time of the block that started this halving era (for the pace of blocks)."""
+    err = None
+    for base in CHAIN_APIS:
+        try:
+            height = int(requests.get(f"{base}/blocks/tip/height", headers=UA, timeout=30).text)
+            era = height // HALVING_EVERY * HALVING_EVERY
+            block = requests.get(f"{base}/block-height/{era}", headers=UA, timeout=30).text.strip()
+            started = int(requests.get(f"{base}/block/{block}", headers=UA, timeout=30).json()["timestamp"])
+            if not 800_000 < height < 5_000_000:
+                raise RuntimeError(f"unlikely block height {height}")
+            return {"height": height, "at": int(now.timestamp()), "era": era, "era_started": started,
+                    "src": base.split("/")[2]}
+        except Exception as e:   # noqa: BLE001 - try the stand-in
+            err = e
+    raise RuntimeError(err)
+
+
+def onchain_data(now: datetime) -> tuple[dict, bool]:
+    """The kept figures, refreshed part by part when stale. A part that cannot be read keeps its last value.
+    Returns the figures and whether anything was fetched (the workflow then saves the file for the next run)."""
+    try:
+        data = json.loads(ONCHAIN_CACHE.read_text(encoding="utf-8"))
+        tried = datetime.fromisoformat(data["tried"])
+    except Exception:   # noqa: BLE001 - no file yet, or an unreadable one: start again
+        data, tried = {"failed": ["bg", "cm", "chain"]}, None
+    age = now - tried if tried else None
+    if age is not None and age < ONCHAIN_RETRY:
+        return data, False
+    parts = ["bg", "cm", "chain"] if age is None or age >= ONCHAIN_FRESH else data.get("failed", [])
+    if not parts:
+        return data, False
+    failed = []
+    if "cm" in parts:
+        try:
+            data.update(_coinmetrics())
+        except Exception as err:   # noqa: BLE001
+            failed.append("cm")
+            print(f"On-chain: Coin Metrics not read ({err})", file=sys.stderr)
+    if "bg" in parts:
+        try:
+            data["transfer"] = _bg_last("cvdd", "cvdd")   # see the note at the top of this section about the name
+            # Coin Metrics gives a current realized price. BGeometrics' free one runs a week late, so it is only the
+            # stand-in for when the Coin Metrics figure is missing or has stopped updating.
+            if data.get("realized", {}).get("d", "") < (now - timedelta(days=4)).date().isoformat():
+                data["realized"] = _bg_last("realized-price", "realizedPrice") | {"src": "BGeometrics"}
+        except Exception as err:   # noqa: BLE001
+            failed.append("bg")
+            print(f"On-chain: BGeometrics not read ({err})", file=sys.stderr)
+    if "chain" in parts:
+        try:
+            data["chain"] = _chain(now)
+        except Exception as err:   # noqa: BLE001
+            failed.append("chain")
+            print(f"On-chain: block height not read ({err})", file=sys.stderr)
+    data["failed"], data["tried"] = failed, now.isoformat()
+    ONCHAIN_CACHE.parent.mkdir(exist_ok=True)
+    ONCHAIN_CACHE.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    print(f"On-chain: refreshed {', '.join(p for p in parts if p not in failed) or 'nothing'}"
+          + (f"; failed {', '.join(failed)}" if failed else ""))
+    return data, True
+
+
+def _day(iso: str) -> str:
+    return datetime.fromisoformat(iso).strftime("%d %b %Y").lstrip("0")
+
+
+def onchain_line(data: dict, now: datetime) -> str:
+    """One line for the foot of the Crypto tile; each figure explains itself when pointed at. Missing figures are left out."""
+    items = []
+
+    def item(label: str, value: str, tip: str):
+        items.append(f'<span title="{escape(tip)}"><i>{label}</i>{value}</span>')
+
+    def usd(x: float) -> str:
+        return f"${x:,.0f}"
+
+    r = data.get("realized")
+    if r:
+        late = " (the free figure runs about a week late)" if r.get("src") == "BGeometrics" else ""
+        item("Realized", usd(r["v"]), f"Realized price: the average price at which every bitcoin last moved, a rough cost basis "
+             f"of all holders. Value of {_day(r['d'])}{late}. Source: {r.get('src', 'Coin Metrics')}.")
+    tr, coins = data.get("transfer"), data.get("supply")
+    if tr and coins and 15e6 < coins["v"] <= 21e6:
+        item("CVDD", usd(tr["v"] * coins["v"] / CVDD_DIVISOR), "Cumulative value-days destroyed (Willy Woo): the running total of "
+             "coin-days destroyed times price, divided by the market's age in days and by 6 million. A slow-rising floor that "
+             f"past bear-market lows came close to. Value of {_day(tr['d'])}. Worked out by this site from BGeometrics and Coin Metrics data.")
+    if tr and r:
+        item("Balanced", usd(r["v"] - tr["v"]), f"Balanced price (David Puell): realized price minus transfer price ({usd(tr['v'])}), "
+             f"another level that past bear-market lows approached. Value of {_day(min(tr['d'], r['d']))}. "
+             "Worked out by this site from BGeometrics and Coin Metrics data.")
+    low, ath = data.get("low"), data.get("ath")
+    if low and ath:
+        days = (now.date() - date.fromisoformat(low["d"])).days
+        item("Since bottom", f'<span data-since="{low["d"]}">{days} day{"" if days == 1 else "s"}</span>',
+             f"Days since the lowest daily close after the all-time high: {usd(low['v'])} on {_day(low['d'])} "
+             f"(high: {usd(ath['v'])} on {_day(ath['d'])}). It restarts from 0 whenever a lower close is set. Source: Coin Metrics.")
+    ch = data.get("chain")
+    if ch:
+        nxt, done = ch["era"] + HALVING_EVERY, ch["height"] - ch["era"]
+        pace = (ch["at"] - ch["era_started"]) / done if done >= 2016 else 600.0   # seconds a block in this era so far
+        pace = min(660.0, max(540.0, pace))
+        when = datetime.fromtimestamp(ch["at"] + (nxt - ch["height"]) * pace, timezone.utc)
+        item("Next halving", "≈ " + when.strftime("%d %b %Y").lstrip("0"),
+             f"Block {nxt:,}: {nxt - ch['height']:,} blocks to go from block {ch['height']:,}, at the average pace since the "
+             f"last halving ({pace / 60:.2f} minutes a block). The date shifts as the pace changes. Block height: {ch.get('src', 'mempool.space')}.")
+    if not items:
+        return ""
+    return '<div class="box-f"><b title="Bitcoin on-chain levels. Point at a figure for what it means.">BTC</b>' + "".join(items) + "</div>"
+
+
 # ---------------------------------------------------------------- assemble
 # Pages built around a live table or chart: they use the whole width and height of the screen.
 # The other pages keep a narrower column, which is easier to read.
@@ -548,6 +719,7 @@ def main():
     built = now.strftime("%d %b %Y %H:%M UTC")
     curve = build_curve()
     fed_tag, fed_body = build_fed(now)
+    onchain, onchain_fetched = onchain_data(now)
     tokens = {
         "{{curve_date}}": curve["curves"][0]["date"],
         "{{curve_summary}}": escape(curve_summary(curve)),
@@ -559,6 +731,7 @@ def main():
         "{{fx_boards}}": build_fx(),
         "{{fed_tag}}": fed_tag,
         "{{fed_tile}}": fed_body,
+        "{{btc_line}}": onchain_line(onchain, now),
         # "<" is written as < so that no post text can end the script block it is placed in
         "{{tg_posts}}": json.dumps(telegram_posts(now), ensure_ascii=False).replace("<", "\u003c"),
         "{{built_iso}}": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -578,6 +751,9 @@ def main():
         if left:
             sys.exit(f"{file}: unfilled placeholder {left[0]}")
         (OUT / file).write_text(html, encoding="utf-8")
+    if onchain_fetched and os.environ.get("GITHUB_OUTPUT"):   # tells the workflow to keep the refreshed figures for the next run
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write("onchain_refreshed=true\n")
     print(f"Built {len(PAGES)} pages in {OUT}  (yield curve {curve['curves'][0]['date']}; built {built})")
 
 
