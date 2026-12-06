@@ -96,9 +96,13 @@
     </div>
   </section>
 
-  <section class="box" data-id="x" style="--w:3">
-    <div class="box-h"><b>Prediction markets on X</b><span class="tags" id="xtabs"><button class="tag" data-x="Kalshi" aria-pressed="true">Kalshi</button><button class="tag" data-x="Polymarket" aria-pressed="false">Polymarket</button></span></div>
-    <div class="box-b"><div class="pad" id="xfeed"><p class="note">Posts from X load when this tile is on screen.</p></div></div>
+  <section class="box" data-id="feed" style="--w:3">
+    <div class="box-h"><b>Live headlines</b><span class="tag live" id="feedtag">Bluesky</span></div>
+    <div class="box-b"><div class="pad">
+      <div class="chips" id="feedsrc"></div>
+      <div id="feedlist"><p class="note">Headlines load when this tile is on screen.</p></div>
+      <p class="note">Posts are read from Bluesky by your own browser, newest first. Click a name above to switch a source on or off. Polymarket's are an unofficial copy of its X account, so check anything important at the source. Kalshi posts only on X: <a href="https://x.com/Kalshi" rel="noopener nofollow" target="_blank">Kalshi</a>, <a href="https://x.com/Polymarket" rel="noopener nofollow" target="_blank">Polymarket</a>.</p>
+    </div></div>
   </section>
 
   <section class="box" data-id="cal" style="--w:3">
@@ -225,47 +229,95 @@
 </table></div></div>
 
 <script>
-// Posts from X: X's own embed, one account at a time. Nothing is copied to this site.
+// Live headlines: recent posts of a few accounts, read from Bluesky's public address by the visitor's browser and
+// mixed into one list, newest first. No key or sign-in is needed. (X's own embedded timelines were tried first and
+// come back empty, even for people signed in to X.) Which sources are on is kept in this browser only.
 (function () {
-  const feed = document.getElementById('xfeed'), tabs = document.getElementById('xtabs');
-  let ready = null;
-  function load() {
-    if (!ready) ready = new Promise((ok, fail) => {
-      const s = document.createElement('script');
-      s.src = 'https://platform.twitter.com/widgets.js'; s.async = true;
-      s.onload = () => window.twttr && twttr.ready ? twttr.ready(ok) : fail();
-      s.onerror = fail;
-      document.head.appendChild(s);
-    });
-    return ready;
+  const API = 'https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?filter=posts_no_replies&limit=15&actor=';
+  const SOURCES = [   // [Bluesky account, name shown, on to begin with]
+    ['polymarket.extwitter.link', 'Polymarket', true],
+    ['financialjuice.bsky.social', 'FinancialJuice', true],
+    ['bloomberg.com', 'Bloomberg', true],
+    ['nicktimiraos.bsky.social', 'Nick Timiraos', true],
+    ['federalreserve.gov', 'Federal Reserve', true],
+    ['cnbc.com', 'CNBC', false],
+    ['wsj.com', 'Wall Street Journal', false],
+    ['financialtimes.com', 'Financial Times', false],
+    ['reuters.com', 'Reuters', false]
+  ];
+  const KEY = 'huat.feed.1', list = document.getElementById('feedlist'), chips = document.getElementById('feedsrc'), tag = document.getElementById('feedtag');
+  let on = SOURCES.filter(s => s[2]).map(s => s[0]);
+  try { const saved = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(saved)) on = SOURCES.map(s => s[0]).filter(h => saved.includes(h)); } catch (e) {}
+  const posts = {};   // account -> its latest posts
+  const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ago' : Math.floor(m / 1440) + ' d ago'; };
+
+  function drawChips() {
+    chips.textContent = '';
+    for (const [handle, name] of SOURCES) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'tag'; b.textContent = name; b.dataset.h = handle;
+      b.setAttribute('aria-pressed', on.includes(handle));
+      chips.appendChild(b);
+    }
   }
-  let turn = 0;
-  function show(name) {
-    const mine = ++turn, slot = document.createElement('div');
-    const link = '<a class="xlink" href="https://x.com/' + name + '" rel="noopener nofollow" target="_blank">Open @' + name + ' on X</a>';
-    tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.x === name));
-    feed.innerHTML = '<p class="note">Loading posts from X…</p>';
-    feed.appendChild(slot);
-    // X answers visitors it will not serve with an empty frame, or with nothing at all; say so instead of leaving the tile blank.
-    const settle = () => {
-      if (mine !== turn || !feed.querySelector('p.note')) return;
-      const frame = slot.querySelector('iframe');
-      feed.querySelector('p.note').remove();
-      if (frame && frame.offsetHeight >= 60) feed.insertAdjacentHTML('beforeend', link);
-      else feed.innerHTML = '<p>X sent no posts.</p><p class="note">X usually shows them only to people who are signed in to X in this same browser, and it limits how often they can be loaded.</p>' + link;
-    };
-    setTimeout(settle, 8000);
-    load().then(tw => tw.widgets.createTimeline({ sourceType: 'profile', screenName: name }, slot,
-      { theme: 'dark', dnt: true, chrome: 'noheader nofooter noborders transparent', tweetLimit: 12 }))
-      .then(() => setTimeout(settle, 1500)).catch(() => { slot.innerHTML = ''; settle(); });
+  function draw() {
+    const all = on.flatMap(h => posts[h] || []).sort((a, b) => b.t - a.t).slice(0, 60);
+    if (!all.length) {
+      if (!on.length) list.innerHTML = '<p class="note">Every source is switched off. Click a name above to switch one on.</p>';
+      else if (on.every(h => posts[h])) list.innerHTML = '<p class="note">No posts could be loaded right now.</p>';
+      return;
+    }
+    list.textContent = '';
+    for (const p of all) {
+      const row = document.createElement('div'), text = document.createElement('p'), by = document.createElement('a');
+      row.className = 'post';
+      text.textContent = p.text;
+      by.href = p.url; by.target = '_blank'; by.rel = 'noopener nofollow';
+      const name = document.createElement('b');
+      name.textContent = p.name;
+      by.append(name, ' · ' + ago(p.t));
+      row.append(text, by);
+      list.appendChild(row);
+    }
   }
-  // Nothing is asked of X until the tile is actually on screen (it may be hidden, or far down the page).
-  let started = false;
-  tabs.addEventListener('click', e => { const b = e.target.closest('button[data-x]'); if (b) { started = true; show(b.dataset.x); } });
-  new IntersectionObserver((seen, watch) => {
-    if (started || !seen.some(e => e.isIntersecting)) return;
-    started = true; watch.disconnect(); show('Kalshi');
-  }).observe(feed);
+  async function fetchOne(handle) {
+    try {
+      const r = await fetch(API + encodeURIComponent(handle));
+      if (!r.ok) throw new Error(r.status);
+      const name = SOURCES.find(s => s[0] === handle)[1];
+      posts[handle] = ((await r.json()).feed || []).filter(it => !it.reason && it.post && it.post.record && it.post.record.text).map(it => {
+        let text = it.post.record.text.replace(/\s*\n\s*/g, ' ').trim();
+        if (text.length > 420) text = text.slice(0, 420).replace(/\s+\S*$/, '') + '…';
+        return { t: Date.parse(it.post.record.createdAt) || Date.parse(it.post.indexedAt) || 0, text, name,
+                 url: 'https://bsky.app/profile/' + handle + '/post/' + it.post.uri.split('/').pop() };
+      });
+    } catch (e) { posts[handle] = posts[handle] || []; }
+  }
+  let busy = false;
+  async function refresh() {
+    if (busy || document.hidden) return;
+    busy = true;
+    await Promise.all(on.map(fetchOne));
+    busy = false;
+    tag.textContent = 'Bluesky · ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    draw();
+  }
+  chips.addEventListener('click', e => {
+    const h = e.target.closest('button[data-h]')?.dataset.h;
+    if (!h) return;
+    on = on.includes(h) ? on.filter(x => x !== h) : SOURCES.map(s => s[0]).filter(x => x === h || on.includes(x));
+    try { localStorage.setItem(KEY, JSON.stringify(on)); } catch (err) {}
+    drawChips(); draw();
+    if (on.includes(h) && !posts[h]) fetchOne(h).then(draw);
+  });
+  drawChips();
+  // Nothing is fetched until the tile is actually on screen (it may be hidden, or far down the page); then every two minutes.
+  let seenOnce = false;
+  new IntersectionObserver(seen => {
+    if (seenOnce || !seen.some(e => e.isIntersecting)) return;
+    seenOnce = true; refresh(); setInterval(refresh, 120000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  }).observe(list);
 })();
 
 // Edit layout: move, resize and hide tiles. The layout is kept in this browser (localStorage) and sent nowhere.

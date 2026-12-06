@@ -11,7 +11,7 @@ The pages behind [huat.fi](https://huat.fi). A free market dashboard made of pla
 | Yield curve, bond calculator | U.S. Department of the Treasury, daily par yield curve rates |
 | Currency board | European Central Bank euro reference rates, via the Frankfurter API |
 | Fed rate odds (home page) | Prices from Kalshi's public market-data address, read when the site is built and shown with their source and time. If they cannot be read: this site's own rougher estimate from U.S. Treasury daily bill rates and the effective federal funds rate (Federal Reserve Bank of New York) |
-| Posts on the home page | X's own embedded timelines (loaded in the visitor's browser) |
+| Live headlines (home page) | Public posts of a few news accounts, read from Bluesky's public address by the visitor's browser |
 | Home-page market panels (indices, sector map, movers, news, currencies, commodities, crypto), price chart, stock screener, economic calendar | TradingView's embeddable widgets (they load their own data in the visitor's browser) |
 | Four exact stock scans | Links to Finviz's free screener |
 

@@ -97,8 +97,13 @@ table.hours td:last-child { white-space: normal; }
 .fed .cut { color: var(--blue); } .fed .rise { color: var(--accent); }
 .fed td.best { font-weight: 700; }
 .fed td:not(.best):not(.l) { opacity: .7; }
-/* Posts from X */
-#xfeed .xlink { display: block; margin-top: 8px; }
+/* Live headlines */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }
+.post { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.post p { margin: 0 0 2px; overflow-wrap: anywhere; }
+.post a { font-size: 11.5px; color: var(--dim); text-decoration: none; }
+.post a:hover { color: var(--text); }
+.post a b { color: var(--accent); font-weight: 600; }
 /* Edit layout */
 header .edit { margin-left: auto; background: none; color: var(--dim); border-color: var(--line); font-weight: 500; padding: 4px 10px; }
 header .edit:hover { color: var(--text); border-color: var(--dim); }
