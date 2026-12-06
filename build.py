@@ -9,6 +9,7 @@ Charts and the economic calendar are TradingView's own embeddable widgets (they 
 Nothing in this folder contains personal details; keep it that way, because the whole folder is public once published.
 """
 import csv
+import hashlib
 import io
 import json
 import re
@@ -221,7 +222,10 @@ def render(file: str, title: str, body: str, built: str) -> str:
     nav = "".join(f'<a href="{clean(f)}"{" class=on" if f == file else ""}>{escape(label)}</a>' for f, label, _ in PAGES if f != "index.html")
     canonical = SITE_URL + "/" + ("" if file == "index.html" else clean(file))
     base = (SRC / "base.html").read_text(encoding="utf-8")
+    # A short fingerprint of the stylesheet goes into its link, so browsers fetch the new one as soon as it changes.
+    css_version = hashlib.sha1((SRC / "style.css").read_bytes()).hexdigest()[:8]
     return (base.replace("{{title}}", escape(title)).replace("{{site}}", SITE_NAME).replace("{{nav}}", nav)
+            .replace("{{css_version}}", css_version)
             .replace("{{canonical}}", canonical).replace("{{content}}", body).replace("{{built}}", built))
 
 
