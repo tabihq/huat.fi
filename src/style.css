@@ -54,12 +54,12 @@ body.wide .widget.tall { height: max(520px, calc(100vh - 250px)); }
 .tabs button:hover { color: var(--text); border-color: var(--dim); }
 .tabs button[aria-pressed="true"] { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
 /* Home page dashboard: a strip of live prices, then a grid of panels (three across on a big screen, two on a laptop, one on a phone). */
-/* TradingView's tape frame leaves more empty room under its text than above it. The frame is pulled up so the box
-   cuts that extra room off and the text sits centred (the frame is 58 px on a wide screen and taller on a phone, so
-   the box follows the frame instead of having a fixed height). The page's top padding is trimmed so the gap above
-   the tape equals the 10 px gap below it. */
-.tape { min-height: 46px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); margin-bottom: 10px; overflow: hidden; }
-.tape .tradingview-widget-container { margin-bottom: -12px; }
+/* The price tape: TradingView's tape component with its credit line under it. It can be dragged sideways (script in
+   index.html), so sideways finger movement belongs to the tape and text is not selected while dragging. The page's top
+   padding is trimmed so the gap above the tape equals the 10 px gap below it. */
+.tape { min-height: 78px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); margin-bottom: 10px; overflow: hidden; }
+.tape tv-ticker-tape { display: block; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.tape tv-ticker-tape.dragging { cursor: grabbing; }
 main:has(> .tape) { padding-top: 10px; }
 /* The page asks for dark form controls (color-scheme above). A frame whose own page does not ask for the same gets a solid
    white backdrop from the browser, which would hide the panel colour behind the see-through TradingView panels. */

@@ -1,25 +1,25 @@
 <h1 class="sr">Markets now: world markets on one screen</h1>
 
+<!-- Price tape. TradingView's tape component, which scrolls by itself. The small script before it keeps a handle on the
+     component's inner parts, so that the script further down can let visitors drag the tape back and forth and can
+     even out the spacing between prices. TradingView's credit line under the tape is part of the component and stays. -->
 <div class="tape">
-  <div class="tradingview-widget-container">
-    <div class="tradingview-widget-container__widget"></div>
-    <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js" async>
-    {"symbols": [
-      {"proName": "FOREXCOM:SPXUSD", "title": "S&P 500"},
-      {"proName": "FOREXCOM:NSXUSD", "title": "Nasdaq 100"},
-      {"proName": "FOREXCOM:DJI", "title": "Dow 30"},
-      {"proName": "CAPITALCOM:VIX", "title": "VIX"},
-      {"proName": "CAPITALCOM:DXY", "title": "US dollar index"},
-      {"proName": "FX:EURUSD", "title": "EUR/USD"},
-      {"proName": "FX:USDJPY", "title": "USD/JPY"},
-      {"proName": "OANDA:USDSGD", "title": "USD/SGD"},
-      {"proName": "OANDA:XAUUSD", "title": "Gold"},
-      {"proName": "TVC:USOIL", "title": "Oil (WTI)"},
-      {"proName": "COINBASE:BTCUSD", "title": "Bitcoin"},
-      {"proName": "COINBASE:ETHUSD", "title": "Ether"}
-    ], "showSymbolLogo": false, "isTransparent": true, "displayMode": "adaptive", "colorTheme": "dark", "locale": "en"}
-    </script>
-  </div>
+  <script>
+  // The tape and the pieces it is made of (all named tv-...) keep their insides in sealed-off areas of the page. This
+  // notes down where each area is when it is created, and changes nothing else about how they work.
+  window.tapeParts = new WeakMap();
+  (function () {
+    var make = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (options) {
+      var area = make.call(this, options);
+      if (this.localName.indexOf('tv-') === 0) window.tapeParts.set(this, area);
+      return area;
+    };
+  })();
+  </script>
+  <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-ticker-tape.js"></script>
+  <tv-ticker-tape id="tape" theme="dark" transparent hide-chart hide-logo item-size="compact"
+    symbols="FOREXCOM:SPXUSD,FOREXCOM:NSXUSD,FOREXCOM:DJI,CAPITALCOM:VIX,CAPITALCOM:DXY,FX:EURUSD,FX:USDJPY,OANDA:USDSGD,OANDA:XAUUSD,TVC:USOIL,COINBASE:BTCUSD,COINBASE:ETHUSD"></tv-ticker-tape>
 </div>
 
 <div class="editbar" id="editbar" hidden>
@@ -665,6 +665,106 @@
 </script>
 
 <script>
+// Price tape: drag it sideways to look back at what has scrolled past; it carries on by itself when let go.
+// Each price on the tape is moved by its own animation. Dragging pauses them and winds them all back or forward by
+// the distance dragged; letting go starts them again.
+(function () {
+  var tape = document.getElementById('tape'), drag = null, moved = false;
+  if (!tape) return;
+  function movers() {
+    var area = window.tapeParts && window.tapeParts.get(tape);
+    if (!area || !area.getAnimations) return [];
+    return area.getAnimations().filter(function (a) {
+      var el = a.effect && a.effect.target;
+      return el && el.classList && el.classList.contains('ticker-item');
+    });
+  }
+  tape.addEventListener('pointerdown', function (e) {
+    if (e.button) return;
+    var list = movers();
+    if (!list.length) return;
+    // how far one full lap is, and how long it takes: that gives the time to wind per pixel dragged
+    var ends = list[0].effect.getKeyframes().map(function (k) { return parseFloat((/translateX\((-?[\d.]+)px\)/.exec(k.transform || '') || [])[1]); });
+    var lap = list[0].effect.getTiming().duration, far = ends[ends.length - 1] - ends[0];
+    if (!(lap > 0) || !far) return;
+    drag = { x: e.clientX, list: list, lap: lap, perPx: lap / far,
+             from: list.map(function (a) { return a.currentTime || 0; }) };
+    moved = false;
+  });
+  window.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x;
+    if (!moved && Math.abs(dx) < 4) return;   // a click, not a drag
+    moved = true;
+    tape.classList.add('dragging');
+    drag.list.forEach(function (a, i) {
+      var t = drag.from[i] + dx * drag.perPx;
+      // Never below zero: on letting go the browser would jump such a ticker back to its start and leave the
+      // others where they are, which tears the tape apart. A whole lap further on looks exactly the same.
+      while (t < 0) t += drag.lap;
+      if (a.playState === 'running') a.pause();
+      a.currentTime = t;
+    });
+  });
+  function letGo() {
+    if (!drag) return;
+    if (moved) drag.list.forEach(function (a) { a.play(); });
+    tape.classList.remove('dragging');
+    drag = null;
+  }
+  window.addEventListener('pointerup', letGo);
+  window.addEventListener('pointercancel', letGo);
+  // a drag that ends on a price must not count as a click on its link
+  tape.addEventListener('click', function (e) { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
+  tape.addEventListener('dragstart', function (e) { e.preventDefault(); }, true);
+
+  // Even spacing. The tape gives every price a slot of the same width, sized for the longest text it could ever
+  // hold, with the text at the slot's left edge; short prices then leave a wide gap. This centres each price in its
+  // slot and narrows the slots to fit the longest price actually showing. (The slots must stay equal in width, that
+  // is how the tape works out its movement, so the gaps come out close to even rather than identical.)
+  var MARGIN = 30, slotNow = 0, slotMax = 0, seen = 0;   // MARGIN: room around the longest price (the slot's own 16 px of padding plus some air)
+  function tidy() {
+    var parts = window.tapeParts, area = parts && parts.get(tape);
+    var belt = area && area.querySelector('tv-infinite-ticker'), items = area ? area.querySelectorAll('.ticker-item') : [];
+    if (!belt || !items.length || drag) return false;
+    var widest = 0, narrowest = Infinity, ready = 0;
+    items.forEach(function (item) {
+      var piece = item.querySelector('tv-ticker-chart-item'), inside = piece && parts.get(piece), row = inside && inside.querySelector('#info');
+      if (!row || !row.children.length) return;
+      if (!inside.querySelector('style[data-huat]')) {
+        var s = document.createElement('style');
+        s.setAttribute('data-huat', '');
+        s.textContent = '#info { justify-content: center; }';
+        inside.appendChild(s);
+      }
+      var left = Infinity, right = -Infinity;
+      for (var i = 0; i < row.children.length; i++) {
+        var b = row.children[i].getBoundingClientRect();
+        if (b.width) { left = Math.min(left, b.left); right = Math.max(right, b.right); }
+      }
+      // counted only once the whole text is there: the percent change arrives a moment after the price
+      var price = row.querySelector('tv-price-with-change'), shown = price && parts.get(price);
+      if (shown && shown.textContent.indexOf('%') > -1 && right - left > 60) {
+        widest = Math.max(widest, right - left); narrowest = Math.min(narrowest, right - left); ready++;
+      }
+    });
+    if (ready < items.length) return false;   // some prices have not arrived yet
+    if (widest - narrowest < 1) return false;   // all the same width: still the grey placeholders shown while loading
+    if (Math.abs(widest - seen) > 1) { seen = widest; return false; }   // still settling: act only on two readings that agree
+    if (!slotMax) slotMax = parseInt(belt.getAttribute('dimension'), 10) || 320;   // the tape's own slot width: never go wider
+    var slot = Math.max(180, Math.min(slotMax, Math.ceil(widest) + MARGIN));
+    if (belt.getAttribute('dimension') !== String(slotNow) || Math.abs(slot - slotNow) > 6) {   // first time, the tape reset it, or the prices grew or shrank
+      if (Math.abs(slot - slotNow) > 6) slotNow = slot;
+      belt.setAttribute('dimension', slotNow);
+      belt.style.setProperty('--td', slotNow + 'px');
+    }
+    return true;
+  }
+  // often while the page loads (prices and fonts arrive in steps), then now and then in case a price gains a digit
+  var tries = 0, early = setInterval(function () { tidy(); if (++tries > 120) clearInterval(early); }, 500);
+  setInterval(tidy, 10000);
+})();
+
 // "Since bottom" in the Crypto tile: the page is rebuilt often, but counting from the visitor's own clock keeps the
 // number of days right in a tab that has been left open.
 (function () {
