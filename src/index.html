@@ -100,7 +100,7 @@
     <div class="box-h"><b>Live headlines</b><span class="tag live" id="feedtag">Bluesky</span></div>
     <div class="box-b"><div class="pad">
       <div class="chips" id="feedsrc"></div>
-      <div id="feedlist"><p class="note">Headlines load when this tile is on screen.</p></div>
+      <div id="feedlist"><p class="note">Loading headlines…</p></div>
       <p class="note">Posts are read from Bluesky by your own browser, newest first. Click a name above to switch a source on or off. Polymarket's are an unofficial copy of its X account, so check anything important at the source. Kalshi posts only on X: <a href="https://x.com/Kalshi" rel="noopener nofollow" target="_blank">Kalshi</a>, <a href="https://x.com/Polymarket" rel="noopener nofollow" target="_blank">Polymarket</a>.</p>
     </div></div>
   </section>
@@ -311,13 +311,11 @@
     if (on.includes(h) && !posts[h]) fetchOne(h).then(draw);
   });
   drawChips();
-  // Nothing is fetched until the tile is actually on screen (it may be hidden, or far down the page); then every two minutes.
-  let seenOnce = false;
-  new IntersectionObserver(seen => {
-    if (seenOnce || !seen.some(e => e.isIntersecting)) return;
-    seenOnce = true; refresh(); setInterval(refresh, 120000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-  }).observe(list);
+  // Loads straight away and then every two minutes, unless the visitor has hidden the tile or the tab is in the background.
+  const tile = list.closest('.box');
+  const tick = () => { if (!tile.hidden) refresh(); };
+  tick(); setInterval(tick, 120000);
+  document.addEventListener('visibilitychange', tick);
 })();
 
 // Edit layout: move, resize and hide tiles. The layout is kept in this browser (localStorage) and sent nowhere.
