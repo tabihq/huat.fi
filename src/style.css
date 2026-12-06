@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;   /* dark scroll bars and form controls to match the page */
   --bg: #0d1117; --panel: #151b23; --line: #262e3a; --text: #dce3ea; --dim: #8a96a5;
   --accent: #e8a33d; --up: #2fbf8f; --down: #ef5b5b; --blue: #5aa9ff;
 }
