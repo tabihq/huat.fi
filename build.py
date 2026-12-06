@@ -30,6 +30,8 @@ HERE = Path(__file__).resolve().parent
 SRC, OUT = HERE / "src", HERE / "site"
 UA = {"User-Agent": "finance-dashboard-static-build/1.0 (python-requests)"}
 SITE_NAME = "huat.fi"
+TAB_NAME = "huat"              # what the browser tab says
+ICONS = ["favicon.svg", "favicon.ico", "apple-touch-icon.png"]  # the huat kueh tab icon, drawn by make_icons.py
 SITE_URL = "https://huat.fi"   # used for the "canonical" address search engines are told about
 
 PAGES = [  # (file, nav label, page title)
@@ -534,7 +536,9 @@ def render(file: str, title: str, body: str, built: str) -> str:
     base = (SRC / "base.html").read_text(encoding="utf-8")
     # A short fingerprint of the stylesheet goes into its link, so browsers fetch the new one as soon as it changes.
     css_version = hashlib.sha1((SRC / "style.css").read_bytes()).hexdigest()[:8]
-    return (base.replace("{{title}}", escape(title)).replace("{{site}}", SITE_NAME).replace("{{nav}}", nav)
+    # Browser tab: just "huat" on the home page, "huat · Price chart" and so on elsewhere, so every tab starts with the name.
+    tab_title = TAB_NAME if file == "index.html" else f"{TAB_NAME} · {title}"
+    return (base.replace("{{tab_title}}", escape(tab_title)).replace("{{site}}", SITE_NAME).replace("{{nav}}", nav)
             .replace("{{css_version}}", css_version).replace("{{body_class}}", ' class="wide"' if file in WIDE else "")
             .replace("{{canonical}}", canonical).replace("{{content}}", body).replace("{{built}}", built))
 
@@ -562,7 +566,8 @@ def main():
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir()
-    shutil.copy(SRC / "style.css", OUT / "style.css")
+    for name in ["style.css", *ICONS]:
+        shutil.copy(SRC / name, OUT / name)
     (OUT / ".nojekyll").write_text("", encoding="utf-8")
     for file, _, title in PAGES:
         body = (SRC / file).read_text(encoding="utf-8")
