@@ -5,6 +5,9 @@
 Only data that may be republished is used:
   - US Treasury daily par yield curve (treasury.gov, official CSV)
   - Euro reference exchange rates from the European Central Bank, via the Frankfurter API
+  - Odds for the coming Federal Reserve decisions: prices from Kalshi's public market-data address, shown with their source
+  - If those cannot be read: US Treasury daily bill rates and the effective federal funds rate (Federal Reserve Bank of
+    New York) for a rougher estimate of the next decision; meeting dates from the Federal Reserve Board
 The home-page market panels, charts, stock screener and economic calendar are TradingView's own embeddable
 widgets (they load their data themselves, so no prices are stored or republished by this site).
 Nothing in this folder contains personal details; keep it that way, because the whole folder is public once published.
@@ -212,6 +215,226 @@ def build_fx() -> str:
     return "".join(boards)
 
 
+# ---------------------------------------------------------------- Fed rate estimate (US Treasury bills + New York Fed)
+# The usual "Fed odds" come from futures prices, which may not be republished. This is a rougher estimate from data that may:
+# a Treasury bill that is repaid after the next Fed decision pays a yield that blends today's overnight rate (until the
+# decision) with the rate traders expect afterwards, so the expected rate after the decision can be worked back out of it.
+# Tested against the 15 decisions of 2025 and 2026 it usually pointed the right way, but it was often a quarter of a
+# move or more away from what happened, so the page shows it as a coarse reading, never as an exact figure.
+BILLS = TREASURY.replace("daily_treasury_yield_curve", "daily_treasury_bill_rates")
+EFFR_API = "https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json"
+# The day the Fed announces each rate decision (second day of the meeting), from
+# https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm. Add the next year when the Fed publishes it.
+FED_DECISIONS = [date(*d) for d in [
+    (2025, 1, 29), (2025, 3, 19), (2025, 5, 7), (2025, 6, 18), (2025, 7, 30), (2025, 9, 17), (2025, 10, 29), (2025, 12, 10),
+    (2026, 1, 28), (2026, 3, 18), (2026, 4, 29), (2026, 6, 17), (2026, 7, 29), (2026, 9, 16), (2026, 10, 28), (2026, 12, 9),
+    (2027, 1, 27), (2027, 3, 17), (2027, 4, 28), (2027, 6, 9), (2027, 7, 28), (2027, 9, 15), (2027, 10, 27), (2027, 11, 17),
+    (2028, 1, 26)]]
+BILL_TENORS = [(28, "4 WEEKS"), (42, "6 WEEKS"), (56, "8 WEEKS"), (91, "13 WEEKS"), (119, "17 WEEKS")]
+CME_FEDWATCH = "https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html"
+
+
+def bill_yield(row: dict, weeks: str, days: int) -> float | None:
+    """A bill's yield on the same footing as the overnight rate (simple interest, 360-day year), from its quoted discount."""
+    try:
+        disc = float(row[f"{weeks} BANK DISCOUNT"])
+    except (KeyError, ValueError):
+        return None
+    return disc / (1 - disc / 100 * days / 360)
+
+
+def fed_data() -> dict:
+    today = date.today()
+    bills = {}
+    for y in (today.year - 1, today.year):
+        r = requests.get(BILLS.format(y=y), headers=UA, timeout=60)
+        r.raise_for_status()
+        for rec in csv.DictReader(io.StringIO(r.text)):
+            try:
+                bills[datetime.strptime(rec["Date"], "%m/%d/%Y").date()] = rec
+            except (KeyError, ValueError):
+                continue
+    r = requests.get(EFFR_API, params={"startDate": (today - timedelta(days=500)).isoformat(), "endDate": today.isoformat()}, headers=UA, timeout=60)
+    r.raise_for_status()
+    effr = {date.fromisoformat(x["effectiveDate"]): x for x in r.json()["refRates"] if x.get("percentRate") is not None}
+    if not bills or not effr:
+        raise RuntimeError("no Treasury bill rates or no overnight rate")
+    return {"bills": bills, "effr": effr}
+
+
+def fed_estimate(data: dict, now: datetime) -> dict:
+    bills, effr = data["bills"], data["effr"]
+    day = max(bills)                                   # latest day of Treasury bill rates
+    rate_day = max(d for d in effr if d <= day)        # latest overnight rate on or before it
+    now_rate, rec = effr[rate_day]["percentRate"], effr[rate_day]
+    announced = lambda m: datetime(m.year, m.month, m.day, 19, tzinfo=timezone.utc)   # decisions come out at 14:00 New York time
+    ahead = [m for m in FED_DECISIONS if announced(m) > now and m >= day]
+    past = [m for m in FED_DECISIONS if m not in ahead]
+    out = {"day": day, "rate": now_rate, "low": rec.get("targetRateFrom"), "high": rec.get("targetRateTo"),
+           "next": ahead[0] if ahead else None, "moves": None, "waiting": None, "path": []}
+    # Just after a decision the published overnight rate is still the old one for about two days; an estimate made then would be wrong.
+    if past and max(effr) <= past[-1]:
+        out["waiting"] = past[-1]
+        return out
+    # How far bills normally sit from the overnight rate: the middle value over the last 60 days on which the 4-week bill
+    # was repaid before any decision could change the rate.
+    gaps = []
+    for d in sorted((d for d in bills if d < day and d in effr), reverse=True):
+        if any(d < m + timedelta(days=1) <= d + timedelta(days=29) for m in FED_DECISIONS):
+            continue
+        y = bill_yield(bills[d], "4 WEEKS", 28)
+        if y is not None:
+            gaps.append(y - effr[d]["percentRate"])
+        if len(gaps) == 60:
+            break
+    gap = sorted(gaps)[len(gaps) // 2] if gaps else 0.0
+    if out["next"]:
+        before = (out["next"] - day).days              # days of the bill's life spent at today's rate
+        for days, weeks in BILL_TENORS:
+            y = bill_yield(bills[day], weeks, days)
+            if y is None or days - before < 14:
+                continue
+            after = (y * days - (now_rate + gap) * before) / (days - before) - gap
+            out["moves"] = (after - now_rate) / 0.25   # +1 = one full quarter-point rise expected, -1 = one full cut
+            break
+    # Further out: the average overnight rate that each stretch of the next year's bills implies.
+    grow = {}
+    for days, weeks in [(91, "13 WEEKS"), (182, "26 WEEKS"), (364, "52 WEEKS")]:
+        y = bill_yield(bills[day], weeks, days)
+        if y is not None:
+            grow[days] = 1 + y / 100 * days / 360      # what 1 dollar becomes by the time the bill is repaid
+    spans = [("Next 3 months", 0, 91), ("3 to 6 months ahead", 91, 182), ("6 to 12 months ahead", 182, 364)]
+    for name, a, b in spans:
+        if b in grow and (a == 0 or a in grow):
+            avg = ((grow[b] / grow.get(a, 1.0)) ** (1 / (b - a)) - 1) * 360 * 100 - gap
+            out["path"].append((name, avg, avg - now_rate))
+    return out
+
+
+def fed_tile(e: dict | None) -> str:
+    """The body of the home page's Fed tile."""
+    link = f'<a href="{CME_FEDWATCH}" rel="noopener" target="_blank">CME FedWatch</a>'
+    if e is None:
+        return f'<p class="note">The estimate could not be worked out today. For the odds from futures prices see {link}.</p>'
+    long = lambda d: f"{d.strftime('%a')} {d.day} {d.strftime('%b %Y')}"
+    rng = f" (target range {e['low']:.2f}% to {e['high']:.2f}%)" if e["low"] is not None and e["high"] is not None else ""
+    s = []
+    if e["waiting"]:
+        s.append(f'<div class="fed-k">Last decision · {long(e["waiting"])}</div><div class="fed-call">Updating</div>'
+                 f'<p class="fed-sub">The estimate for the next decision comes back once the first overnight rate after this decision is published, about two days later.</p>')
+    elif e["next"] is None or e["moves"] is None:
+        s.append('<div class="fed-call">No estimate</div><p class="fed-sub">The next decision date is not in this site\'s list yet.</p>')
+    else:
+        x = e["moves"]
+        way = "rise" if x > 0 else "cut"
+        call = ("Rise expected" if x >= 0.75 else "Rise possible" if x >= 0.35 else "Cut expected" if x <= -0.75
+                else "Cut possible" if x <= -0.35 else "No change expected")
+        pct = int(round(min(abs(x), 1) * 10)) * 10
+        if abs(x) < 0.15:
+            sub = "Treasury bills price in almost no chance of a change."
+        else:
+            sub = f"Rough odds of a quarter-point {way}: about {pct}%."
+            if abs(x) > 1.3:
+                sub += f" Bills price in more than one quarter point, so a bigger {way} is possible."
+        mark = 50 + max(-1.25, min(1.25, x)) * 40
+        s.append(f'<div class="fed-k">Next decision · {long(e["next"])}</div><div class="fed-call">{call}</div><p class="fed-sub">{sub}</p>'
+                 f'<div class="fed-meter" role="img" aria-label="{call}"><i style="left:{mark:.0f}%"></i></div>'
+                 f'<div class="fed-scale"><span>Cut</span><span>No change</span><span>Rise</span></div>')
+    rows = f'<tr><td class="l">Overnight rate now</td><td>{e["rate"]:.2f}%</td><td></td></tr>'
+    for name, avg, diff in ([] if e["waiting"] else e["path"]):
+        rows += f'<tr><td class="l">{name}</td><td>{avg:.2f}%</td><td class="{"mid" if abs(diff) >= 0.125 else "dim"}">{diff / 0.25:+.1f}</td></tr>'
+    s.append(f'<table class="hours"><tr><th class="l">Rate that bills imply</th><th>Average</th><th>Quarter-point moves</th></tr>{rows}</table>')
+    s.append(f'<p class="note">This site\'s own estimate from US Treasury bill yields of {long(e["day"])}{rng}. It is a rough guide: tested on the 2025 and 2026 decisions '
+             f'it usually pointed the right way but was often 25 points or more out, and longer bills pay a little extra that makes later rises look larger. '
+             f'For the odds from futures prices see {link}.</p>'
+             f'<p class="note">The effective federal funds rate (EFFR) is subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for '
+             f'publication of the EFFR by {SITE_NAME}, does not sanction or endorse any particular republication, and has no liability for your use.</p>')
+    return "".join(s)
+
+
+# The odds themselves: prices on Kalshi, a US prediction market with one contract per possible outcome of each Fed decision.
+# Its public market-data address needs no key. It refuses requests that come from another website's page, so the prices
+# are read here, when the site is built, and shown with the time they were read.
+KALSHI = "https://api.elections.kalshi.com/trade-api/v2/events"
+KALSHI_OUTCOMES = {"C26": "cut", "C25": "cut", "H0": "hold", "H25": "rise", "H26": "rise"}
+KALSHI_NAMES = {"C26": "Bigger cut", "C25": "Quarter-point cut", "H0": "No change", "H25": "Quarter-point rise", "H26": "Bigger rise"}
+
+
+def kalshi_odds(now: datetime) -> list[dict]:
+    """The coming Fed decisions, soonest first: [{"day": date, "shares": {"C25": 0.01, ...}, "cut": .., "hold": .., "rise": ..}]."""
+    r = requests.get(KALSHI, params={"series_ticker": "KXFEDDECISION", "status": "open", "with_nested_markets": "true", "limit": 40}, headers=UA, timeout=45)
+    r.raise_for_status()
+    out = []
+    for ev in r.json().get("events", []):
+        try:
+            when = datetime.fromisoformat(ev["strike_date"].replace("Z", "+00:00"))
+        except (KeyError, ValueError):
+            continue
+        if when <= now:
+            continue
+        prices = {}
+        for m in ev.get("markets", []):
+            code = m.get("ticker", "").rsplit("-", 1)[-1]
+            if code not in KALSHI_OUTCOMES:
+                continue
+            try:
+                bid, ask, last = (float(m.get(k) or 0) for k in ("yes_bid_dollars", "yes_ask_dollars", "last_price_dollars"))
+            except ValueError:
+                continue
+            # Halfway between what buyers offer and sellers ask; if those are far apart, the last traded price is the better guide.
+            prices[code] = (bid + ask) / 2 if 0 < ask and ask - bid <= 0.10 else last
+        total = sum(prices.values())
+        if len(prices) < 3 or not 0.5 <= total <= 1.5:
+            continue   # a market that is missing outcomes, or whose prices are far from adding up to 100%, cannot be read as odds
+        shares = {k: v / total for k, v in prices.items()}
+        row = {"day": when.date(), "shares": shares}
+        for side in ("cut", "hold", "rise"):
+            row[side] = sum(v for k, v in shares.items() if KALSHI_OUTCOMES[k] == side)
+        out.append(row)
+    if not out:
+        raise RuntimeError("Kalshi returned no usable Fed decision markets")
+    return sorted(out, key=lambda r: r["day"])
+
+
+def kalshi_tile(rows: list[dict], now: datetime) -> str:
+    long = lambda d: f"{d.strftime('%a')} {d.day} {d.strftime('%b %Y')}"
+    pc = lambda v: "under 1%" if 0 < v < 0.005 else f"{v * 100:.0f}%"
+    first = rows[0]
+    top = max(first["shares"], key=first["shares"].get)
+    bar = "".join(f'<i class="{side}" style="width:{first[side] * 100:.1f}%"></i>' for side in ("cut", "hold", "rise"))
+    s = [f'<div class="fed-k">Next decision · {long(first["day"])}</div>'
+         f'<div class="fed-call">{KALSHI_NAMES[top]} <span>{pc(first["shares"][top])}</span></div>'
+         f'<div class="fed-bar" role="img" aria-label="Cut {pc(first["cut"])}, no change {pc(first["hold"])}, rise {pc(first["rise"])}">{bar}</div>'
+         f'<div class="fed-scale"><span class="cut">Cut {pc(first["cut"])}</span><span>No change {pc(first["hold"])}</span><span class="rise">Rise {pc(first["rise"])}</span></div>']
+    body = ""
+    for r in rows[:6]:
+        best = max(("cut", "hold", "rise"), key=lambda k: r[k])
+        cell = lambda k: f'<td class="{k if k != "hold" else ""}{" best" if k == best else ""}">{pc(r[k])}</td>'
+        body += f'<tr><td class="l">{r["day"].day} {r["day"].strftime("%b %Y")}</td>{cell("cut")}{cell("hold")}{cell("rise")}</tr>'
+    s.append(f'<table class="hours"><tr><th class="l">Decision</th><th>Cut</th><th>No change</th><th>Rise</th></tr>{body}</table>')
+    s.append(f'<p class="note">Prices on Kalshi, a prediction market, read <time data-local datetime="{now.strftime("%Y-%m-%dT%H:%M:%SZ")}">{now.strftime("%d %b %H:%M UTC")}</time>. '
+             f'A contract that costs 96 cents and pays 1 dollar is read as a 96% chance. Each row is the odds for that one decision, not the total change by then. '
+             f'These are traders\' bets, not a forecast by this site and not advice. Kalshi is not open to people in every country.</p>')
+    return "".join(s)
+
+
+def build_fed(now: datetime) -> tuple[str, str]:
+    """(label, tile body). Never stops the build: Kalshi's odds if they can be read, else the Treasury-bill estimate,
+    else a line saying neither worked; the rest of the site is published either way."""
+    try:
+        rows = kalshi_odds(now)
+        print(f"Fed tile: Kalshi odds for {len(rows)} decisions, next {rows[0]['day']}")
+        return "Kalshi odds", kalshi_tile(rows, now)
+    except Exception as err:   # noqa: BLE001 - any failure here must not take the whole site down
+        print(f"Fed tile: Kalshi odds skipped ({err}); using the Treasury-bill estimate", file=sys.stderr)
+    try:
+        est = fed_estimate(fed_data(), now)
+    except Exception as err:   # noqa: BLE001
+        print(f"Fed tile: Treasury-bill estimate skipped too ({err})", file=sys.stderr)
+        est = None
+    return "Estimate", fed_tile(est)
+
+
 # ---------------------------------------------------------------- assemble
 # Pages built around a live table or chart: they use the whole width and height of the screen.
 # The other pages keep a narrower column, which is easier to read.
@@ -236,8 +459,10 @@ def render(file: str, title: str, body: str, built: str) -> str:
 
 
 def main():
-    built = datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC")
+    now = datetime.now(timezone.utc)
+    built = now.strftime("%d %b %Y %H:%M UTC")
     curve = build_curve()
+    fed_tag, fed_body = build_fed(now)
     tokens = {
         "{{curve_date}}": curve["curves"][0]["date"],
         "{{curve_summary}}": escape(curve_summary(curve)),
@@ -247,6 +472,8 @@ def main():
                                      f"<div class='s'>{'upside down' if v < 0 else 'normal'}</div></div>" for k, v in curve["spreads"]),
         "{{curve_json}}": json.dumps({"date": curve["curves"][0]["date"], "years": curve["years"], "yields": curve["curves"][0]["yields"]}),
         "{{fx_boards}}": build_fx(),
+        "{{fed_tag}}": fed_tag,
+        "{{fed_tile}}": fed_body,
     }
     if OUT.exists():
         shutil.rmtree(OUT)

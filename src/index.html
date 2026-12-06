@@ -1,5 +1,4 @@
-<h1>Markets now</h1>
-<p class="lead">World markets on one screen. Each panel says whether its prices are live or about 15 minutes late.</p>
+<h1 class="sr">Markets now: world markets on one screen</h1>
 
 <div class="tape">
   <div class="tradingview-widget-container">
@@ -23,9 +22,16 @@
   </div>
 </div>
 
+<div class="editbar" id="editbar" hidden>
+  <span class="grow">Drag a tile by its title to move it and drag its bottom-right corner to resize it. A row is as tall as its tallest tile. Your layout is saved in this browser only.</span>
+  <span id="hiddenlist"></span>
+  <button type="button" class="ghost" id="resetlayout">Reset layout</button>
+  <button type="button" id="donelayout">Done</button>
+</div>
+
 <div class="dash">
 
-  <section class="box b-idx">
+  <section class="box tall" data-id="idx" style="--w:5">
     <div class="box-h"><b>Stock indices</b><span class="tag live">Live</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -54,7 +60,7 @@
     </div>
   </section>
 
-  <section class="box b-map">
+  <section class="box tall" data-id="map" style="--w:4">
     <div class="box-h"><b>S&amp;P 500 by sector</b><span class="tag">15 min late</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -66,7 +72,7 @@
     </div>
   </section>
 
-  <section class="box b-mov">
+  <section class="box tall" data-id="mov" style="--w:3">
     <div class="box-h"><b>US movers</b><span class="tag">15 min late</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -78,7 +84,7 @@
     </div>
   </section>
 
-  <section class="box b-news">
+  <section class="box" data-id="news" style="--w:3">
     <div class="box-h"><b>Market news</b><span class="tag">Headlines</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -90,8 +96,13 @@
     </div>
   </section>
 
-  <section class="box b-cal">
-    <div class="box-h"><b>Economic calendar</b><a class="tag" href="calendar">Full calendar</a></div>
+  <section class="box" data-id="x" style="--w:3">
+    <div class="box-h"><b>Prediction markets on X</b><span class="tags" id="xtabs"><button class="tag" data-x="Kalshi" aria-pressed="true">Kalshi</button><button class="tag" data-x="Polymarket" aria-pressed="false">Polymarket</button></span></div>
+    <div class="box-b"><div class="pad" id="xfeed"><p class="note">Posts from X load when this tile is on screen.</p></div></div>
+  </section>
+
+  <section class="box" data-id="cal" style="--w:3">
+    <div class="box-h"><b>Economic calendar</b><span class="tags"><span class="tag" data-tz="short">Your local time</span><a class="tag" href="calendar">Full calendar</a></span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
         <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
@@ -102,15 +113,15 @@
     </div>
   </section>
 
-  <section class="box b-hours">
+  <section class="box" data-id="hours" style="--w:3">
     <div class="box-h"><b>Market hours</b><span class="tag">Your clock</span></div>
-    <div class="box-b pad">
+    <div class="box-b"><div class="pad">
       <table class="hours" id="hours"><tr><th class="l">Exchange</th><th>Time there</th><th class="l">Now</th><th class="l">Next</th></tr></table>
       <p class="note">Regular trading hours, Monday to Friday. Public holidays are not taken into account.</p>
-    </div>
+    </div></div>
   </section>
 
-  <section class="box b-fx">
+  <section class="box" data-id="fx" style="--w:3">
     <div class="box-h"><b>Currencies</b><span class="tag live">Live</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -133,7 +144,7 @@
     </div>
   </section>
 
-  <section class="box b-com">
+  <section class="box" data-id="com" style="--w:3">
     <div class="box-h"><b>Commodities</b><span class="tag live">Live</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -156,7 +167,7 @@
     </div>
   </section>
 
-  <section class="box b-cry">
+  <section class="box" data-id="cry" style="--w:3">
     <div class="box-h"><b>Crypto</b><span class="tag live">Live</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
@@ -178,7 +189,13 @@
     </div>
   </section>
 
+  <section class="box" data-id="fed" style="--w:3">
+    <div class="box-h"><b>Fed rate odds</b><span class="tag">{{fed_tag}}</span></div>
+    <div class="box-b"><div class="pad fed">{{fed_tile}}</div></div>
+  </section>
+
 </div>
+
 
 <p class="note"><b>How to read "Live".</b> Stock exchanges charge for their own live index and futures prices, so the live index and commodity rows here are quotes from large brokers that follow the official price closely. They can differ from the official figure by a small amount and they keep moving when the exchange itself is shut. Prices of individual US shares (sector map, movers, screener) are about 15 minutes late. Panels by <a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank">TradingView</a>.</p>
 
@@ -206,6 +223,198 @@
   <tr><td class="l">Options prices</td><td class="l"><a href="https://www.cboe.com/delayed_quotes/" rel="noopener" target="_blank">Cboe delayed quotes</a></td><td class="wrap">Calls and puts with volume, open interest and implied volatility, delayed about 15 minutes.</td></tr>
   <tr><td class="l">Fed rate odds</td><td class="l"><a href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" rel="noopener" target="_blank">CME FedWatch</a></td><td class="wrap">What futures traders expect from the next Federal Reserve meetings.</td></tr>
 </table></div></div>
+
+<script>
+// Posts from X: X's own embed, one account at a time. Nothing is copied to this site.
+(function () {
+  const feed = document.getElementById('xfeed'), tabs = document.getElementById('xtabs');
+  let ready = null;
+  function load() {
+    if (!ready) ready = new Promise((ok, fail) => {
+      const s = document.createElement('script');
+      s.src = 'https://platform.twitter.com/widgets.js'; s.async = true;
+      s.onload = () => window.twttr && twttr.ready ? twttr.ready(ok) : fail();
+      s.onerror = fail;
+      document.head.appendChild(s);
+    });
+    return ready;
+  }
+  let turn = 0;
+  function show(name) {
+    const mine = ++turn, slot = document.createElement('div');
+    const link = '<a class="xlink" href="https://x.com/' + name + '" rel="noopener nofollow" target="_blank">Open @' + name + ' on X</a>';
+    tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.x === name));
+    feed.innerHTML = '<p class="note">Loading posts from X…</p>';
+    feed.appendChild(slot);
+    // X answers visitors it will not serve with an empty frame, or with nothing at all; say so instead of leaving the tile blank.
+    const settle = () => {
+      if (mine !== turn || !feed.querySelector('p.note')) return;
+      const frame = slot.querySelector('iframe');
+      feed.querySelector('p.note').remove();
+      if (frame && frame.offsetHeight >= 60) feed.insertAdjacentHTML('beforeend', link);
+      else feed.innerHTML = '<p>X sent no posts.</p><p class="note">X usually shows them only to people who are signed in to X in this same browser, and it limits how often they can be loaded.</p>' + link;
+    };
+    setTimeout(settle, 8000);
+    load().then(tw => tw.widgets.createTimeline({ sourceType: 'profile', screenName: name }, slot,
+      { theme: 'dark', dnt: true, chrome: 'noheader nofooter noborders transparent', tweetLimit: 12 }))
+      .then(() => setTimeout(settle, 1500)).catch(() => { slot.innerHTML = ''; settle(); });
+  }
+  // Nothing is asked of X until the tile is actually on screen (it may be hidden, or far down the page).
+  let started = false;
+  tabs.addEventListener('click', e => { const b = e.target.closest('button[data-x]'); if (b) { started = true; show(b.dataset.x); } });
+  new IntersectionObserver((seen, watch) => {
+    if (started || !seen.some(e => e.isIntersecting)) return;
+    started = true; watch.disconnect(); show('Kalshi');
+  }).observe(feed);
+})();
+
+// Edit layout: move, resize and hide tiles. The layout is kept in this browser (localStorage) and sent nowhere.
+// Tiles are reordered with the CSS "order" property, never moved in the page, so the live panels do not reload.
+(function () {
+  const KEY = 'huat.layout.1', GAP = 10;
+  const dash = document.querySelector('.dash'), bar = document.getElementById('editbar'), hiddenList = document.getElementById('hiddenlist');
+  const boxes = [...dash.querySelectorAll('.box')], ids = boxes.map(b => b.dataset.id), byId = {}, base = {};
+  boxes.forEach(b => { byId[b.dataset.id] = b; base[b.dataset.id] = +b.style.getPropertyValue('--w') || 4; });
+  const title = id => byId[id].querySelector('.box-h b').textContent;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const mode = () => innerWidth <= 760 ? 'phone' : innerWidth <= 1320 ? 'mid' : 'big';
+  const nums = o => { const out = {}; if (o && typeof o === 'object') for (const id of ids) if (Number.isFinite(o[id])) out[id] = o[id]; return out; };
+
+  function load() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+    const order = (Array.isArray(s.order) ? s.order : []).filter((id, i, a) => byId[id] && a.indexOf(id) === i);
+    // A tile added to the site after the layout was saved goes next to its usual neighbour.
+    ids.forEach((id, i) => { if (!order.includes(id)) order.splice(i ? order.indexOf(ids[i - 1]) + 1 : 0, 0, id); });
+    return { order, w: nums(s.w), h: nums(s.h), hidden: (Array.isArray(s.hidden) ? s.hidden : []).filter(id => byId[id]) };
+  }
+  let state = load();
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  const width = id => clamp(Math.round(state.w[id] || base[id]), 3, 12);
+
+  function apply() {
+    state.order.forEach((id, i) => {
+      const b = byId[id], w = width(id);
+      b.style.order = i;
+      b.style.setProperty('--w', w);
+      b.classList.toggle('full', w >= 9);
+      if (state.h[id]) b.style.setProperty('--h', clamp(state.h[id], 200, 1400) + 'px'); else b.style.removeProperty('--h');
+      b.hidden = state.hidden.includes(id);
+      const size = b.querySelector('.csize');
+      if (size) size.textContent = (mode() === 'big' ? w + ' of 12 wide · ' : '') + Math.round(b.getBoundingClientRect().height) + ' px tall';
+    });
+    hiddenList.innerHTML = state.hidden.map(id => '<button type="button" class="ghost" data-show="' + id + '">+ ' + title(id) + '</button>').join(' ');
+  }
+  const change = () => { apply(); save(); };
+
+  function step(id, by) {   // move one place earlier or later among the tiles that are showing
+    const shown = state.order.filter(x => !state.hidden.includes(x)), at = shown.indexOf(id), other = shown[at + by];
+    if (!other) return;
+    const a = state.order.indexOf(id), b = state.order.indexOf(other);
+    state.order[a] = other; state.order[b] = id;
+  }
+  function widen(id, by) {
+    const w = width(id);
+    if (mode() === 'big') state.w[id] = clamp(w + by, 3, 12);
+    else if (by > 0 && w < 9) state.w[id] = 12;                       // on a laptop a tile is half a row or a whole row
+    else if (by < 0 && w >= 9) state.w[id] = Math.min(base[id], 6);
+  }
+  const heightNow = id => Math.round(byId[id].getBoundingClientRect().height / 10) * 10;
+
+  function addCover(b) {
+    const id = b.dataset.id, c = document.createElement('div');
+    const btn = (act, text, tip, cls) => '<button type="button" data-act="' + act + '" title="' + tip + '" aria-label="' + tip + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + text + '</button>';
+    c.className = 'cover';
+    c.innerHTML = '<div class="cbar"><span class="grab" title="Drag to move">⠿ ' + title(id) + '</span>'
+      + btn('back', '←', 'Move earlier') + btn('fwd', '→', 'Move later')
+      + '<small class="wctl">Width</small>' + btn('narrow', '−', 'Narrower', 'wctl') + btn('wide', '+', 'Wider', 'wctl')
+      + '<small>Height</small>' + btn('short', '−', 'Shorter') + btn('tall', '+', 'Taller')
+      + btn('hide', '✕', 'Hide this tile') + '</div><div class="csize"></div><i class="grip" title="Drag to resize"></i>';
+    b.appendChild(c);
+    c.addEventListener('click', e => {
+      const act = e.target.closest('button[data-act]')?.dataset.act;
+      if (!act) return;
+      if (act === 'back') step(id, -1);
+      if (act === 'fwd') step(id, 1);
+      if (act === 'narrow') widen(id, -1);
+      if (act === 'wide') widen(id, 1);
+      if (act === 'short') state.h[id] = clamp(heightNow(id) - 40, 200, 1400);
+      if (act === 'tall') state.h[id] = clamp(heightNow(id) + 40, 200, 1400);
+      if (act === 'hide') state.hidden.push(id);
+      change();
+    });
+
+    // Drag by the title to move. The tile takes the place of whichever tile the pointer is over.
+    const grab = c.querySelector('.grab');
+    let last = null, y = 0, raf = 0;
+    const over = (cx, cy) => {
+      const hit = document.elementFromPoint(cx, cy), target = hit && hit.closest('.box');
+      if (!target || target === b) { last = null; return; }
+      if (target === last) return;
+      last = target;
+      state.order.splice(state.order.indexOf(id), 1);
+      const at = state.order.indexOf(target.dataset.id);
+      state.order.splice(target.style.order > b.style.order ? at + 1 : at, 0, id);
+      apply();
+    };
+    let px = 0;
+    const scroll = () => {   // keep the page moving while the pointer rests near the top or bottom edge
+      const edge = 70, by = y < edge ? -14 : y > innerHeight - edge ? 14 : 0;
+      if (by) { scrollBy(0, by); over(px, y); }
+      raf = requestAnimationFrame(scroll);
+    };
+    grab.addEventListener('pointerdown', e => {
+      e.preventDefault(); grab.setPointerCapture(e.pointerId);
+      b.classList.add('moving'); last = null; px = e.clientX; y = e.clientY; raf = requestAnimationFrame(scroll);
+    });
+    grab.addEventListener('pointermove', e => { if (b.classList.contains('moving')) { px = e.clientX; y = e.clientY; over(px, y); } });
+    const drop = () => { if (!b.classList.contains('moving')) return; b.classList.remove('moving'); cancelAnimationFrame(raf); change(); };
+    grab.addEventListener('pointerup', drop); grab.addEventListener('pointercancel', drop);
+
+    // Drag the corner to resize: width snaps to the twelve columns, height to steps of 10 px.
+    const grip = c.querySelector('.grip');
+    let from = null;
+    grip.addEventListener('pointerdown', e => {
+      e.preventDefault(); grip.setPointerCapture(e.pointerId);
+      from = { x: e.pageX, y: e.pageY, w: width(id), h: b.getBoundingClientRect().height, row: dash.getBoundingClientRect().width };
+      b.classList.add('moving');
+    });
+    grip.addEventListener('pointermove', e => {
+      if (!from) return;
+      const dx = e.pageX - from.x, m = mode();
+      if (m === 'big') state.w[id] = clamp(from.w + Math.round(dx / ((from.row + GAP) / 12)), 3, 12);
+      else if (m === 'mid' && Math.abs(dx) > from.row / 5) widen(id, dx);
+      state.h[id] = clamp(Math.round((from.h + e.pageY - from.y) / 10) * 10, 200, 1400);
+      apply();
+    });
+    const let_go = () => { if (from) { from = null; b.classList.remove('moving'); change(); } };
+    grip.addEventListener('pointerup', let_go); grip.addEventListener('pointercancel', let_go);
+  }
+
+  const edit = document.createElement('button');
+  edit.type = 'button'; edit.className = 'edit'; edit.textContent = 'Edit layout';
+  document.querySelector('header').appendChild(edit);
+  function editing(on) {
+    if (on && !dash.querySelector('.cover')) boxes.forEach(addCover);
+    document.body.classList.toggle('editing', on);
+    bar.hidden = !on;
+    edit.textContent = on ? 'Done' : 'Edit layout';
+    apply();
+  }
+  edit.addEventListener('click', () => editing(!document.body.classList.contains('editing')));
+  document.getElementById('donelayout').addEventListener('click', () => editing(false));
+  document.getElementById('resetlayout').addEventListener('click', () => {
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    state = load(); apply();
+  });
+  hiddenList.addEventListener('click', e => {
+    const id = e.target.closest('button[data-show]')?.dataset.show;
+    if (id) { state.hidden = state.hidden.filter(x => x !== id); change(); }
+  });
+  addEventListener('resize', () => { if (document.body.classList.contains('editing')) apply(); });
+  apply();
+})();
+</script>
 
 <script>
 // Market hours: worked out from the visitor's own clock, no data needed.

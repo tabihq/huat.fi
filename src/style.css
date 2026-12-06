@@ -58,25 +58,74 @@ body.wide .widget.tall { height: max(520px, calc(100vh - 250px)); }
 /* The page asks for dark form controls (color-scheme above). A frame whose own page does not ask for the same gets a solid
    white backdrop from the browser, which would hide the panel colour behind the see-through TradingView panels. */
 .tape iframe, .dash iframe { color-scheme: light; }
-/* The first row is taller so the whole index table shows without scrolling inside it. */
-.dash { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: 640px; grid-auto-rows: 470px; gap: 10px; margin-bottom: 10px; }
-.box { display: flex; flex-direction: column; min-width: 0; grid-column: span 4; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-.box.b-idx, .box.b-cal { grid-column: span 5; }
-.box.b-mov, .box.b-hours { grid-column: span 3; }
-.box-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+/* Each tile carries its own width (--w, in twelfths of the row) and height (--h). A row is as tall as its tallest tile.
+   Visitors can move, resize and hide tiles ("Edit layout"); the script at the foot of the home page writes --w, --h and
+   the order onto the tiles, and without it these starting values apply. */
+.dash { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.box { --w: 4; --h: 470px; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: var(--h); grid-column: span var(--w);
+       background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.box.tall { --h: 640px; }   /* tall enough for the whole index table without scrolling inside it */
+.box[hidden] { display: none; }
+.box-h { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
 .box-h b { color: var(--accent); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-.box-b { flex: 1; min-height: 0; }
-.box-b.pad { padding: 4px 10px 10px; overflow: auto; }
-.tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px; text-decoration: none; }
-a.tag:hover { color: var(--text); border-color: var(--dim); }
+.tags { display: flex; gap: 6px; flex-wrap: wrap; }
+/* The body fills whatever height the tile has; its content is laid over it so a long list scrolls instead of stretching the tile. */
+.box-b { flex: 1; min-height: 0; position: relative; }
+.box-b > * { position: absolute; inset: 0; }
+.box-b > .pad { padding: 4px 10px 10px; overflow: auto; }
+.tag { font-size: 10.5px; font-weight: 400; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px; text-decoration: none; }
+a.tag:hover, button.tag:hover { color: var(--text); border-color: var(--dim); }
+button.tag[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .tag.live { color: var(--up); border-color: var(--up); }
 .tag.live::before { content: "● "; }
 table.hours td, table.hours th { padding: 7px 6px; }
 table.hours td:last-child { white-space: normal; }
 .mid { color: var(--accent); }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 6px; }
-@media (max-width: 1320px) { .dash .box { grid-column: span 6; } }
-@media (max-width: 760px) { .dash { grid-template-rows: 560px; grid-auto-rows: 440px; } .dash .box { grid-column: span 12; } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Fed tile */
+.fed-k { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-top: 8px; }
+.fed-call { font-size: 20px; font-weight: 600; margin: 2px 0 0; }
+.fed-call span { color: var(--accent); margin-left: 6px; }
+.fed-sub { margin: 2px 0 0; color: var(--dim); }
+.fed-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); margin: 12px 0 4px; }
+.fed-bar i { display: block; height: 100%; }
+.fed-bar .cut { background: var(--blue); } .fed-bar .hold { background: #5d6878; } .fed-bar .rise { background: var(--accent); }
+.fed-meter { position: relative; height: 10px; border-radius: 5px; margin: 12px 0 4px; background: linear-gradient(90deg, var(--blue), #5d6878 50%, var(--accent)); }
+.fed-meter i { position: absolute; top: -4px; width: 4px; height: 18px; margin-left: -2px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--panel); }
+.fed-scale { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--dim); margin-bottom: 8px; }
+.fed .cut { color: var(--blue); } .fed .rise { color: var(--accent); }
+.fed td.best { font-weight: 700; }
+.fed td:not(.best):not(.l) { opacity: .7; }
+/* Posts from X */
+#xfeed .xlink { display: block; margin-top: 8px; }
+/* Edit layout */
+header .edit { margin-left: auto; background: none; color: var(--dim); border-color: var(--line); font-weight: 500; padding: 4px 10px; }
+header .edit:hover { color: var(--text); border-color: var(--dim); }
+.editbar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 10px;
+           background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; font-size: 12.5px; }
+.editbar[hidden] { display: none; }
+.editbar .grow { flex: 1 1 320px; color: var(--dim); }
+.editbar button { padding: 4px 10px; }
+button.ghost { background: none; color: var(--text); border-color: var(--line); font-weight: 500; }
+button.ghost:hover { border-color: var(--dim); }
+.cover { display: none; position: absolute; inset: 0; z-index: 3; background: rgba(13, 17, 23, .6); }
+body.editing .cover { display: block; }
+body.editing .dash { user-select: none; -webkit-user-select: none; }
+body.editing .box { border-style: dashed; border-color: var(--dim); }
+body.editing .box.moving { border-style: solid; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cbar { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; padding: 5px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.grab { flex: 1 1 90px; min-width: 0; padding: 3px 0; cursor: grab; touch-action: none; user-select: none; color: var(--accent); font-size: 12px; font-weight: 600;
+        text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.moving .grab { cursor: grabbing; }
+.cbar button { min-width: 24px; height: 24px; padding: 0 5px; line-height: 1; background: var(--bg); color: var(--text); border-color: var(--line); font-weight: 500; }
+.cbar button:hover { border-color: var(--accent); }
+.cbar small { color: var(--dim); font-size: 10.5px; margin-left: 5px; }
+.csize { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 3px 10px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); color: var(--text); font-size: 12.5px; white-space: nowrap; pointer-events: none; }
+.grip { position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--accent) 50%); }
+/* Laptop: two tiles a row (a tile set to nine columns or more takes the whole row). Phone: one tile a row. */
+@media (max-width: 1320px) { .dash .box { grid-column: span 6; } .dash .box.full { grid-column: span 12; } }
+@media (max-width: 760px) { header nav { order: 3; flex-basis: 100%; } .box { --h: 440px; } .box.tall { --h: 560px; } .dash .box { grid-column: span 12; } .cbar .wctl { display: none; } }
 footer { max-width: 1200px; margin: 0 auto; padding: 14px 20px 40px; color: var(--dim); font-size: 12px; border-top: 1px solid var(--line); }
 footer p { margin: 0 0 6px; max-width: 110ch; }
 @media (max-width: 640px) { .widget { height: 520px; } .widget.tall { height: 600px; } main { padding: 14px 12px 24px; } }

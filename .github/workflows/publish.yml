@@ -1,13 +1,13 @@
 # Rebuilds the pages with fresh data and publishes them to GitHub Pages.
-# Runs when a file changes, twice each weekday on a timer, and on demand (Actions tab -> Build and publish -> Run workflow).
+# Runs when a file changes, every hour on weekdays on a timer, and on demand (Actions tab -> Build and publish -> Run workflow).
 name: Build and publish
 
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "40 15 * * 1-5"   # 15:40 UTC, after the European Central Bank sets the day's exchange rates
-    - cron: "40 23 * * 1-5"   # 23:40 UTC, after the US Treasury posts the day's yields
+    - cron: "40 * * * 1-5"    # every hour on weekdays (UTC), so the Fed odds stay fresh; this also picks up the day's
+                              # exchange rates (set about 15:00 UTC) and US Treasury yields (posted about 23:00 UTC)
   workflow_dispatch:
 
 permissions:

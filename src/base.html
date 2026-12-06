@@ -14,6 +14,22 @@
   if (/\.html$/.test(p)) history.replaceState(null, '', p.replace(/(?:index)?\.html$/, '') + location.search + location.hash);
 })();
 </script>
+<script>
+// Times: tell the visitor which clock a panel uses, and show the site's own time stamps in the visitor's local time.
+document.addEventListener('DOMContentLoaded', function () {
+  var off = -new Date().getTimezoneOffset(), a = Math.abs(off), zone = '';
+  var utc = 'UTC' + (off < 0 ? '\u2212' : '+') + Math.floor(a / 60) + (a % 60 ? ':' + ('0' + a % 60).slice(-2) : '');
+  try { zone = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/').pop().replace(/_/g, ' '); } catch (e) {}
+  document.querySelectorAll('[data-tz]').forEach(function (el) {
+    el.textContent = el.getAttribute('data-tz') === 'long' ? (zone ? zone + ' time, ' : '') + utc : 'Your time \u00b7 ' + utc;
+    el.title = 'Times are shown in your device\u2019s time zone' + (zone ? ' (' + zone + ')' : '');
+  });
+  document.querySelectorAll('time[data-local]').forEach(function (el) {
+    var d = new Date(el.getAttribute('datetime'));
+    if (!isNaN(d)) el.textContent = d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' your time';
+  });
+});
+</script>
 </head>
 <body{{body_class}}>
 <header>
@@ -25,8 +41,8 @@
 </main>
 <footer>
   <p><b>Not investment advice.</b> This site is for information and learning only. Data comes from the sources named on each page and can be late, revised or wrong; check anything important at the source before acting on it.</p>
-  <p>Yield curve: U.S. Department of the Treasury. Exchange rates: European Central Bank euro reference rates, via the Frankfurter API; cross rates are calculated from them. Market panels, charts, stock screener and calendar: TradingView widgets. Pages last rebuilt {{built}}.</p>
-  <p>Privacy: this site sets no cookies and collects nothing. The market panels, chart, stock screener and calendar are loaded from TradingView and the pages are served by the hosting company, so both can see your IP address, as with any website.</p>
+  <p>Yield curve: U.S. Department of the Treasury. Exchange rates: European Central Bank euro reference rates, via the Frankfurter API; cross rates are calculated from them. Fed rate odds: prices on Kalshi (if they cannot be read, this site's own estimate from US Treasury bill rates and the New York Fed's overnight rate). Market panels, charts, stock screener and calendar: TradingView widgets. Posts: X. Pages last rebuilt {{built}}.</p>
+  <p>Privacy: this site sets no cookies and collects nothing. If you rearrange the home page, the layout is kept in your own browser and sent nowhere. The market panels, chart, stock screener and calendar are loaded from TradingView, the posts on the home page from X, and the pages are served by the hosting company, so each of them can see your IP address, as with any website, and X may set its own cookies.</p>
 </footer>
 </body>
 </html>
