@@ -45,6 +45,10 @@ a.tile span { color: var(--dim); font-size: 13px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 14px; }
 .widget { height: 640px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); }
 .widget.tall { height: 720px; }
+/* Chart, screener and calendar pages: fill the screen, so wide tables need no sideways scrolling on a big monitor. */
+body.wide main, body.wide footer { max-width: none; }
+body.wide .widget { height: max(460px, calc(100vh - 270px)); }
+body.wide .widget.tall { height: max(520px, calc(100vh - 250px)); }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .tabs button { background: var(--panel); color: var(--dim); border-color: var(--line); font-weight: 500; }
 .tabs button:hover { color: var(--text); border-color: var(--dim); }

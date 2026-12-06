@@ -212,6 +212,11 @@ def build_fx() -> str:
 
 
 # ---------------------------------------------------------------- assemble
+# Pages built around a live table or chart: they use the whole width and height of the screen.
+# The other pages keep a narrower column, which is easier to read.
+WIDE = {"chart.html", "screener.html", "calendar.html"}
+
+
 def clean(file: str) -> str:
     """The address a page is linked by: no .html ("chart.html" -> "chart", the home page -> "./").
     The files keep their .html names; the web host serves chart.html when /chart is asked for."""
@@ -225,7 +230,7 @@ def render(file: str, title: str, body: str, built: str) -> str:
     # A short fingerprint of the stylesheet goes into its link, so browsers fetch the new one as soon as it changes.
     css_version = hashlib.sha1((SRC / "style.css").read_bytes()).hexdigest()[:8]
     return (base.replace("{{title}}", escape(title)).replace("{{site}}", SITE_NAME).replace("{{nav}}", nav)
-            .replace("{{css_version}}", css_version)
+            .replace("{{css_version}}", css_version).replace("{{body_class}}", ' class="wide"' if file in WIDE else "")
             .replace("{{canonical}}", canonical).replace("{{content}}", body).replace("{{built}}", built))
 
 
