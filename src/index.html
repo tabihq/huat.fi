@@ -97,11 +97,14 @@
   </section>
 
   <section class="box" data-id="feed" style="--w:3">
-    <div class="box-h"><b>Live headlines</b><span class="tag live" id="feedtag">Bluesky</span></div>
+    <div class="box-h"><b>Live headlines</b><span class="tags" id="feedtabs"><button type="button" class="tag" data-tab="bsky" aria-pressed="true">Bluesky</button><button type="button" class="tag" data-tab="x" aria-pressed="false">X list</button></span></div>
     <div class="box-b"><div class="pad">
-      <div class="chips" id="feedsrc"></div>
-      <div id="feedlist"><p class="note">Loading headlines…</p></div>
-      <p class="note">Posts are read from Bluesky by your own browser, newest first. Click a name above to switch a source on or off. Polymarket's are an unofficial copy of its X account, so check anything important at the source. Kalshi posts only on X: <a href="https://x.com/Kalshi" rel="noopener nofollow" target="_blank">Kalshi</a>, <a href="https://x.com/Polymarket" rel="noopener nofollow" target="_blank">Polymarket</a>.</p>
+      <div id="tab-bsky">
+        <div class="chips" id="feedsrc"></div>
+        <div id="feedlist"><p class="note">Loading headlines…</p></div>
+        <p class="note"><span id="feedtime"></span>Posts are read from Bluesky by your own browser, newest first. Click a name above to switch a source on or off. Polymarket's are an unofficial copy of its X account, so check anything important at the source.</p>
+      </div>
+      <div id="tab-x" hidden></div>
     </div></div>
   </section>
 
@@ -237,15 +240,16 @@
   const SOURCES = [   // [Bluesky account, name shown, on to begin with]
     ['polymarket.extwitter.link', 'Polymarket', true],
     ['financialjuice.bsky.social', 'FinancialJuice', true],
+    ['unusualwhales.bsky.social', 'Unusual Whales', true],
+    ['reuters.com', 'Reuters', true],
     ['bloomberg.com', 'Bloomberg', true],
     ['nicktimiraos.bsky.social', 'Nick Timiraos', true],
     ['federalreserve.gov', 'Federal Reserve', true],
     ['cnbc.com', 'CNBC', false],
     ['wsj.com', 'Wall Street Journal', false],
-    ['financialtimes.com', 'Financial Times', false],
-    ['reuters.com', 'Reuters', false]
+    ['financialtimes.com', 'Financial Times', false]
   ];
-  const KEY = 'huat.feed.1', list = document.getElementById('feedlist'), chips = document.getElementById('feedsrc'), tag = document.getElementById('feedtag');
+  const KEY = 'huat.feed.2', list = document.getElementById('feedlist'), chips = document.getElementById('feedsrc'), stamp = document.getElementById('feedtime');
   let on = SOURCES.filter(s => s[2]).map(s => s[0]);
   try { const saved = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(saved)) on = SOURCES.map(s => s[0]).filter(h => saved.includes(h)); } catch (e) {}
   const posts = {};   // account -> its latest posts
@@ -261,7 +265,7 @@
     }
   }
   function draw() {
-    const all = on.flatMap(h => posts[h] || []).sort((a, b) => b.t - a.t).slice(0, 60);
+    const all = on.flatMap(h => posts[h] || []).sort((a, b) => b.t - a.t);
     if (!all.length) {
       if (!on.length) list.innerHTML = '<p class="note">Every source is switched off. Click a name above to switch one on.</p>';
       else if (on.every(h => posts[h])) list.innerHTML = '<p class="note">No posts could be loaded right now.</p>';
@@ -299,7 +303,7 @@
     busy = true;
     await Promise.all(on.map(fetchOne));
     busy = false;
-    tag.textContent = 'Bluesky · ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    stamp.textContent = 'Updated ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '. ';
     draw();
   }
   chips.addEventListener('click', e => {
@@ -313,9 +317,53 @@
   drawChips();
   // Loads straight away and then every two minutes, unless the visitor has hidden the tile or the tab is in the background.
   const tile = list.closest('.box');
-  const tick = () => { if (!tile.hidden) refresh(); };
+  const tick = () => { if (!tile.hidden && !document.getElementById('tab-bsky').hidden) refresh(); };
   tick(); setInterval(tick, 120000);
   document.addEventListener('visibilitychange', tick);
+
+  // Second tab: a list of accounts on X, shown with X's own embed. X's script is only fetched if this tab is opened.
+  // Tested 6 Dec 2026: X answers with an empty page for lists (and "rate limit exceeded" for single accounts), signed in
+  // or not, so this tab normally ends on its fallback message. It is kept so the list shows up if X starts answering again.
+  const LIST = '2129576033745834074', LIST_URL = 'https://x.com/i/lists/' + LIST;
+  const tabs = document.getElementById('feedtabs'), paneB = document.getElementById('tab-bsky'), paneX = document.getElementById('tab-x');
+  const linkX = '<p class="note" data-done="1"><a href="' + LIST_URL + '" rel="noopener nofollow" target="_blank">Open the list on X</a></p>';
+  let script = null, shownX = false;
+  function loadX() {
+    if (!script) script = new Promise((ok, fail) => {
+      const el = document.createElement('script');
+      el.src = 'https://platform.twitter.com/widgets.js'; el.async = true;
+      el.onload = () => window.twttr && twttr.ready ? twttr.ready(ok) : fail();
+      el.onerror = fail;
+      document.head.appendChild(el);
+    });
+    return script;
+  }
+  function showX() {
+    if (shownX) return;
+    shownX = true;
+    const slot = document.createElement('div');
+    paneX.innerHTML = '<p class="note">Loading the list from X…</p>';
+    paneX.appendChild(slot);
+    const settle = () => {
+      const note = paneX.querySelector('p.note'), frame = slot.querySelector('iframe');
+      if (!note || note.dataset.done) return;
+      if (frame && frame.offsetHeight >= 60) { note.remove(); paneX.insertAdjacentHTML('beforeend', linkX); return; }
+      shownX = false;   // let the next click on the tab try again
+      paneX.innerHTML = '<p>X sent no posts.</p><p class="note" data-done="1">X currently sends other websites an empty reply for lists, whether or not you are signed in to X. This tab tries again each time you open it. The Bluesky tab works for everyone.</p>' + linkX;
+    };
+    setTimeout(settle, 9000);
+    loadX().then(tw => tw.widgets.createTimeline({ sourceType: 'list', id: LIST }, slot,
+      { theme: 'dark', dnt: true, chrome: 'noheader nofooter noborders transparent', height: Math.max(320, paneX.parentElement.clientHeight - 50) }))
+      .then(() => setTimeout(settle, 2000)).catch(() => { slot.innerHTML = ''; settle(); });
+  }
+  function tab(name) {
+    paneB.hidden = name !== 'bsky'; paneX.hidden = name !== 'x';
+    tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === name));
+    try { localStorage.setItem('huat.feedtab', name); } catch (e) {}
+    if (name === 'x') showX(); else tick();
+  }
+  tabs.addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) tab(b.dataset.tab); });
+  try { if (localStorage.getItem('huat.feedtab') === 'x') tab('x'); } catch (e) {}
 })();
 
 // Edit layout: move, resize and hide tiles. The layout is kept in this browser (localStorage) and sent nowhere.
