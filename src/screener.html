@@ -1,6 +1,21 @@
 <h1>Stock screens</h1>
-<p class="lead">Four ready-made scans of US-listed shares on Finviz's free screener, any size and any sector, biggest companies first. Open one, then tighten or loosen the filters on Finviz.</p>
+<p class="lead">Browse and sort US-listed shares without leaving the page. Pick a view, click a column heading to sort by it, and use the <b>Filters</b> button inside the table to narrow the list.</p>
 
+<div class="tabs" id="tabs" role="group" aria-label="Screener view">
+  <button type="button" data-v="big">Biggest companies</button>
+  <button type="button" data-v="value">Valuation</button>
+  <button type="button" data-v="dividend">Dividends</button>
+  <button type="button" data-v="margins">Profit margins</button>
+  <button type="button" data-v="highs">52-week highs</button>
+  <button type="button" data-v="gainers">Today's gainers</button>
+</div>
+<p class="note" id="what" style="margin:0 0 10px"></p>
+
+<div class="widget tall"><div class="tradingview-widget-container" id="tv" style="height:100%;width:100%"></div></div>
+<p class="note">Screener by <a href="https://www.tradingview.com/screener/" rel="noopener nofollow" target="_blank">TradingView</a>. Prices in this free table are delayed. The "technical rating" column is TradingView's own mechanical signal, not advice.</p>
+
+<h2>Four exact scans on Finviz</h2>
+<p class="note" style="margin-top:0">The table above cannot be pre-set with several filters at once, so these four ready-made scans open on Finviz's free screener in a new tab, biggest companies first.</p>
 <div class="tiles">
   <a class="tile" rel="noopener" target="_blank" href="https://finviz.com/screener.ashx?v=111&amp;f=fa_eps5years_o15,fa_sales5years_o10,fa_roe_o15,fa_debteq_u0.5,fa_netmargin_o10&amp;o=-marketcap"><b>Quality growth ↗</b><span>Fast-growing, profitable and lightly indebted.</span></a>
   <a class="tile" rel="noopener" target="_blank" href="https://finviz.com/screener.ashx?v=111&amp;f=fa_pe_u15,fa_pb_u2,fa_pfcf_u20,fa_netmargin_pos,fa_debteq_u1&amp;o=-marketcap"><b>Value ↗</b><span>Cheap against earnings, assets and cash flow.</span></a>
@@ -8,12 +23,43 @@
   <a class="tile" rel="noopener" target="_blank" href="https://finviz.com/screener.ashx?v=111&amp;f=ta_sma50_pa,ta_sma200_pa,ta_highlow52w_b0to5h,ta_perf_13w10o&amp;o=-marketcap"><b>Momentum ↗</b><span>In an uptrend and close to its one-year high.</span></a>
 </div>
 
-<h2>The exact filters</h2>
 <div class="panel"><div class="scrollx"><table>
-  <tr><th class="l">Screen</th><th class="l">Filters</th><th class="l">The idea</th></tr>
+  <tr><th class="l">Scan</th><th class="l">Filters</th><th class="l">The idea</th></tr>
   <tr><td class="l">Quality growth</td><td class="wrap">Earnings per share growth over 5 years above 15% a year · sales growth over 5 years above 10% · return on equity above 15% · debt/equity below 0.5 · net margin above 10%</td><td class="wrap">Companies that have grown quickly without borrowing heavily.</td></tr>
   <tr><td class="l">Value</td><td class="wrap">Price/earnings below 15 · price/book below 2 · price/free cash flow below 20 · profitable · debt/equity below 1</td><td class="wrap">Shares priced low against what the business earns and owns.</td></tr>
   <tr><td class="l">Dividend income</td><td class="wrap">Dividend yield above 3% · payout ratio below 60% · profitable · debt/equity below 1</td><td class="wrap">A decent income that is covered by profits.</td></tr>
   <tr><td class="l">Momentum</td><td class="wrap">Price above its 50-day and 200-day averages · within 5% of the 52-week high · up more than 10% over the last quarter</td><td class="wrap">Shares that are already rising.</td></tr>
 </table></div></div>
-<p class="note">A screen is a starting list, not a recommendation: it finds companies that pass a few numeric tests and knows nothing else about them. Finviz's free data is delayed.</p>
+<p class="note">A screen is a starting list, not a recommendation: it finds companies that pass a few numeric tests and knows nothing else about them.</p>
+
+<script>
+(function () {
+  // Each view = a set of columns plus one of TradingView's built-in lists.
+  const VIEWS = {
+    big:      { column: 'overview',    screen: 'most_capitalized', text: 'Every US-listed share, largest first, with price, change, market value, P/E and sector.' },
+    value:    { column: 'valuation',   screen: 'most_capitalized', text: 'Valuation measures (P/E, price to revenue, EV/EBITDA), largest companies first. Click a heading to sort, for example P/E from low to high.' },
+    dividend: { column: 'dividends',   screen: 'most_capitalized', text: 'Dividend yield and dividend per share, largest companies first. Click "Div yield" to put the highest payers on top.' },
+    margins:  { column: 'margins',     screen: 'most_capitalized', text: 'Gross, operating and net profit margins, largest companies first. High, steady margins are one sign of a quality business.' },
+    highs:    { column: 'performance', screen: 'above_52wk_high',  text: 'Shares trading at a new one-year high, with their performance over a week, a month, a quarter and a year.' },
+    gainers:  { column: 'overview',    screen: 'top_gainers',      text: 'The biggest risers in the latest session (shares priced above $2).' }
+  };
+  const box = document.getElementById('tv'), what = document.getElementById('what');
+  const buttons = [...document.querySelectorAll('#tabs button')];
+  function show(key, remember) {
+    if (!VIEWS[key]) key = 'big';
+    const v = VIEWS[key];
+    buttons.forEach(b => b.setAttribute('aria-pressed', b.dataset.v === key ? 'true' : 'false'));
+    what.textContent = v.text;
+    box.innerHTML = '<div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>';
+    const tag = document.createElement('script');
+    tag.src = 'https://s3.tradingview.com/external-embedding/embed-widget-screener.js';
+    tag.async = true;
+    tag.text = JSON.stringify({ width: '100%', height: '100%', defaultColumn: v.column, defaultScreen: v.screen, market: 'america',
+                                showToolbar: true, colorTheme: 'dark', isTransparent: false, locale: 'en' });
+    box.appendChild(tag);
+    if (remember) history.replaceState(null, '', key === 'big' ? location.pathname : '?v=' + key);
+  }
+  buttons.forEach(b => b.addEventListener('click', () => show(b.dataset.v, true)));
+  show(new URLSearchParams(location.search).get('v') || 'big', false);
+})();
+</script>

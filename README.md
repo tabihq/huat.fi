@@ -10,8 +10,8 @@ The pages behind [huat.fi](https://huat.fi). A free market dashboard made of pla
 |---|---|
 | Yield curve, bond calculator | U.S. Department of the Treasury, daily par yield curve rates |
 | Currency board | European Central Bank euro reference rates, via the Frankfurter API |
-| Price chart, economic calendar | TradingView's embeddable widgets (they load their own data in the visitor's browser) |
-| Stock screens | Links to Finviz's free screener |
+| Price chart, stock screener, economic calendar | TradingView's embeddable widgets (they load their own data in the visitor's browser) |
+| Four exact stock scans | Links to Finviz's free screener |
 
 The bond calculator does its sums in the visitor's browser.
 

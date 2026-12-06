@@ -44,6 +44,11 @@ a.tile span { color: var(--dim); font-size: 13px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin-bottom: 8px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 14px; }
 .widget { height: 640px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); }
+.widget.tall { height: 720px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.tabs button { background: var(--panel); color: var(--dim); border-color: var(--line); font-weight: 500; }
+.tabs button:hover { color: var(--text); border-color: var(--dim); }
+.tabs button[aria-pressed="true"] { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
 footer { max-width: 1200px; margin: 0 auto; padding: 14px 20px 40px; color: var(--dim); font-size: 12px; border-top: 1px solid var(--line); }
 footer p { margin: 0 0 6px; max-width: 110ch; }
-@media (max-width: 640px) { .widget { height: 520px; } main { padding: 14px 12px 24px; } }
+@media (max-width: 640px) { .widget { height: 520px; } .widget.tall { height: 600px; } main { padding: 14px 12px 24px; } }
