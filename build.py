@@ -5,7 +5,8 @@
 Only data that may be republished is used:
   - US Treasury daily par yield curve (treasury.gov, official CSV)
   - Euro reference exchange rates from the European Central Bank, via the Frankfurter API
-Charts and the economic calendar are TradingView's own embeddable widgets (they load their data themselves).
+The home-page market panels, charts, stock screener and economic calendar are TradingView's own embeddable
+widgets (they load their data themselves, so no prices are stored or republished by this site).
 Nothing in this folder contains personal details; keep it that way, because the whole folder is public once published.
 """
 import csv
@@ -214,7 +215,7 @@ def build_fx() -> str:
 # ---------------------------------------------------------------- assemble
 # Pages built around a live table or chart: they use the whole width and height of the screen.
 # The other pages keep a narrower column, which is easier to read.
-WIDE = {"chart.html", "screener.html", "calendar.html"}
+WIDE = {"index.html", "chart.html", "screener.html", "calendar.html"}
 
 
 def clean(file: str) -> str:

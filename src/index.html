@@ -1,6 +1,188 @@
-<h1>A free market dashboard</h1>
-<p class="lead">The everyday screens of a professional terminal, rebuilt from free and open sources. No sign-up, no ads, no tracking by this site. Pick a tool:</p>
+<h1>Markets now</h1>
+<p class="lead">World markets on one screen. Each panel says whether its prices are live or about 15 minutes late.</p>
 
+<div class="tape">
+  <div class="tradingview-widget-container">
+    <div class="tradingview-widget-container__widget"></div>
+    <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js" async>
+    {"symbols": [
+      {"proName": "FOREXCOM:SPXUSD", "title": "S&P 500"},
+      {"proName": "FOREXCOM:NSXUSD", "title": "Nasdaq 100"},
+      {"proName": "FOREXCOM:DJI", "title": "Dow 30"},
+      {"proName": "CAPITALCOM:VIX", "title": "VIX"},
+      {"proName": "CAPITALCOM:DXY", "title": "US dollar index"},
+      {"proName": "FX:EURUSD", "title": "EUR/USD"},
+      {"proName": "FX:USDJPY", "title": "USD/JPY"},
+      {"proName": "OANDA:USDSGD", "title": "USD/SGD"},
+      {"proName": "OANDA:XAUUSD", "title": "Gold"},
+      {"proName": "TVC:USOIL", "title": "Oil (WTI)"},
+      {"proName": "COINBASE:BTCUSD", "title": "Bitcoin"},
+      {"proName": "COINBASE:ETHUSD", "title": "Ether"}
+    ], "showSymbolLogo": false, "isTransparent": true, "displayMode": "adaptive", "colorTheme": "dark", "locale": "en"}
+    </script>
+  </div>
+</div>
+
+<div class="dash">
+
+  <section class="box b-idx">
+    <div class="box-h"><b>Stock indices</b><span class="tag live">Live</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": true, "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+          {"name": "United States", "symbols": [
+            {"name": "FOREXCOM:SPXUSD", "displayName": "S&P 500"},
+            {"name": "FOREXCOM:NSXUSD", "displayName": "Nasdaq 100"},
+            {"name": "FOREXCOM:DJI", "displayName": "Dow 30"},
+            {"name": "OANDA:US2000USD", "displayName": "Russell 2000 (small companies)"},
+            {"name": "CAPITALCOM:VIX", "displayName": "VIX (fear gauge)"}]},
+          {"name": "Europe", "symbols": [
+            {"name": "FOREXCOM:UKXGBP", "displayName": "FTSE 100 (UK)"},
+            {"name": "FOREXCOM:GRXEUR", "displayName": "DAX 40 (Germany)"},
+            {"name": "OANDA:EU50EUR", "displayName": "Euro Stoxx 50"}]},
+          {"name": "Asia Pacific", "symbols": [
+            {"name": "FOREXCOM:JPXJPY", "displayName": "Nikkei 225 (Japan)"},
+            {"name": "FOREXCOM:HKXHKD", "displayName": "Hang Seng (Hong Kong)"},
+            {"name": "OANDA:CN50USD", "displayName": "China A50"},
+            {"name": "OANDA:SG30SGD", "displayName": "Singapore 30"},
+            {"name": "OANDA:AU200AUD", "displayName": "Australia 200"}]}
+        ]}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box b-map">
+    <div class="box-h"><b>S&amp;P 500 by sector</b><span class="tag">15 min late</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-stock-heatmap.js" async>
+        {"exchanges": [], "dataSource": "SPX500", "grouping": "sector", "blockSize": "market_cap_basic", "blockColor": "change", "locale": "en", "symbolUrl": "", "colorTheme": "dark", "hasTopBar": false, "isDataSetEnabled": false, "isZoomEnabled": true, "hasSymbolTooltip": true, "isMonoSize": false, "width": "100%", "height": "100%"}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box b-mov">
+    <div class="box-h"><b>US movers</b><span class="tag">15 min late</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-hotlists.js" async>
+        {"colorTheme": "dark", "dateRange": "12M", "exchange": "US", "showChart": false, "locale": "en", "isTransparent": true, "showSymbolLogo": false, "showFloatingTooltip": false, "width": "100%", "height": "100%"}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box b-news">
+    <div class="box-h"><b>Market news</b><span class="tag">Headlines</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-timeline.js" async>
+        {"feedMode": "all_symbols", "isTransparent": true, "displayMode": "regular", "width": "100%", "height": "100%", "colorTheme": "dark", "locale": "en"}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box b-cal">
+    <div class="box-h"><b>Economic calendar</b><a class="tag" href="calendar">Full calendar</a></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-events.js" async>
+        {"colorTheme": "dark", "isTransparent": true, "width": "100%", "height": "100%", "locale": "en", "importanceFilter": "0,1", "countryFilter": "us,eu,de,fr,it,es"}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box b-hours">
+    <div class="box-h"><b>Market hours</b><span class="tag">Your clock</span></div>
+    <div class="box-b pad">
+      <table class="hours" id="hours"><tr><th class="l">Exchange</th><th>Time there</th><th class="l">Now</th><th class="l">Next</th></tr></table>
+      <p class="note">Regular trading hours, Monday to Friday. Public holidays are not taken into account.</p>
+    </div>
+  </section>
+
+  <section class="box b-fx">
+    <div class="box-h"><b>Currencies</b><span class="tag live">Live</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": true, "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+          {"name": "Against the US dollar", "symbols": [
+            {"name": "FX:EURUSD", "displayName": "EUR/USD (euro)"},
+            {"name": "FX:GBPUSD", "displayName": "GBP/USD (pound)"},
+            {"name": "FX:USDJPY", "displayName": "USD/JPY (yen)"},
+            {"name": "FX:USDCHF", "displayName": "USD/CHF (Swiss franc)"},
+            {"name": "FX:AUDUSD", "displayName": "AUD/USD (Australian dollar)"},
+            {"name": "FX:USDCAD", "displayName": "USD/CAD (Canadian dollar)"},
+            {"name": "OANDA:USDSGD", "displayName": "USD/SGD (Singapore dollar)"},
+            {"name": "OANDA:USDCNH", "displayName": "USD/CNH (Chinese yuan)"},
+            {"name": "CAPITALCOM:DXY", "displayName": "US dollar index"}]}
+        ]}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box b-com">
+    <div class="box-h"><b>Commodities</b><span class="tag live">Live</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": true, "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+          {"name": "Metals", "symbols": [
+            {"name": "OANDA:XAUUSD", "displayName": "Gold"},
+            {"name": "OANDA:XAGUSD", "displayName": "Silver"},
+            {"name": "OANDA:XPTUSD", "displayName": "Platinum"},
+            {"name": "OANDA:XCUUSD", "displayName": "Copper"}]},
+          {"name": "Energy and crops", "symbols": [
+            {"name": "TVC:USOIL", "displayName": "Oil (WTI, US)"},
+            {"name": "TVC:UKOIL", "displayName": "Oil (Brent, Europe)"},
+            {"name": "OANDA:NATGASUSD", "displayName": "Natural gas"},
+            {"name": "OANDA:WHEATUSD", "displayName": "Wheat"}]}
+        ]}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box b-cry">
+    <div class="box-h"><b>Crypto</b><span class="tag live">Live</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": true, "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+          {"name": "In US dollars", "symbols": [
+            {"name": "COINBASE:BTCUSD", "displayName": "Bitcoin"},
+            {"name": "COINBASE:ETHUSD", "displayName": "Ether"},
+            {"name": "COINBASE:SOLUSD", "displayName": "Solana"},
+            {"name": "COINBASE:XRPUSD", "displayName": "XRP"},
+            {"name": "COINBASE:DOGEUSD", "displayName": "Dogecoin"},
+            {"name": "COINBASE:ADAUSD", "displayName": "Cardano"},
+            {"name": "COINBASE:LINKUSD", "displayName": "Chainlink"},
+            {"name": "COINBASE:LTCUSD", "displayName": "Litecoin"}]}
+        ]}
+        </script>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<p class="note"><b>How to read "Live".</b> Stock exchanges charge for their own live index and futures prices, so the live index and commodity rows here are quotes from large brokers that follow the official price closely. They can differ from the official figure by a small amount and they keep moving when the exchange itself is shut. Prices of individual US shares (sector map, movers, screener) are about 15 minutes late. Panels by <a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank">TradingView</a>.</p>
+
+<h2>Tools</h2>
 <div class="tiles">
   <a class="tile" href="chart"><b>Price chart</b><span>Daily candles with volume for any ticker, with a second ticker to compare against.</span></a>
   <a class="tile" href="screener"><b>Stock screens</b><span>Sort and filter US shares by size, valuation, dividends, margins and momentum.</span></a>
@@ -24,3 +206,54 @@
   <tr><td class="l">Options prices</td><td class="l"><a href="https://www.cboe.com/delayed_quotes/" rel="noopener" target="_blank">Cboe delayed quotes</a></td><td class="wrap">Calls and puts with volume, open interest and implied volatility, delayed about 15 minutes.</td></tr>
   <tr><td class="l">Fed rate odds</td><td class="l"><a href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" rel="noopener" target="_blank">CME FedWatch</a></td><td class="wrap">What futures traders expect from the next Federal Reserve meetings.</td></tr>
 </table></div></div>
+
+<script>
+// Market hours: worked out from the visitor's own clock, no data needed.
+// [name, time zone, trading sessions in minutes after local midnight]
+(function () {
+  const MARKETS = [
+    ['New York', 'America/New_York', [[570, 960]]],
+    ['London', 'Europe/London', [[480, 990]]],
+    ['Frankfurt', 'Europe/Berlin', [[540, 1050]]],
+    ['Tokyo', 'Asia/Tokyo', [[540, 690], [750, 930]]],
+    ['Hong Kong', 'Asia/Hong_Kong', [[570, 720], [780, 960]]],
+    ['Shanghai', 'Asia/Shanghai', [[570, 690], [780, 900]]],
+    ['Singapore', 'Asia/Singapore', [[540, 720], [780, 1020]]],
+    ['Sydney', 'Australia/Sydney', [[600, 960]]]
+  ];
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const table = document.getElementById('hours');
+  const span = mins => mins >= 1440 ? Math.floor(mins / 1440) + 'd ' + Math.floor(mins % 1440 / 60) + 'h'
+                     : mins >= 60 ? Math.floor(mins / 60) + 'h ' + String(mins % 60).padStart(2, '0') + 'm' : mins + 'm';
+  function state(zone, sessions) {
+    const parts = {};
+    new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date()).forEach(p => parts[p.type] = p.value);
+    const day = DAYS.indexOf(parts.weekday), now = +parts.hour * 60 + +parts.minute;
+    const weekday = d => d >= 1 && d <= 5;
+    const time = parts.hour + ':' + parts.minute;
+    if (weekday(day)) {
+      for (const [open, close] of sessions) if (now >= open && now < close) return { time, cls: 'up', word: 'Open', next: 'closes in ' + span(close - now) };
+      if (now >= sessions[0][0] && now < sessions[sessions.length - 1][1]) {
+        const reopen = sessions.find(s => s[0] > now)[0];
+        return { time, cls: 'mid', word: 'Lunch', next: 'reopens in ' + span(reopen - now) };
+      }
+    }
+    for (let ahead = 0; ahead < 8; ahead++) {
+      if (!weekday((day + ahead) % 7)) continue;
+      if (ahead > 0 || sessions[0][0] > now) return { time, cls: 'dim', word: 'Closed', next: 'opens in ' + span(ahead * 1440 + sessions[0][0] - now) };
+    }
+    return { time, cls: 'dim', word: 'Closed', next: '' };
+  }
+  function draw() {
+    table.querySelectorAll('tr.m').forEach(r => r.remove());
+    for (const [name, zone, sessions] of MARKETS) {
+      const s = state(zone, sessions), row = table.insertRow();
+      row.className = 'm';
+      row.innerHTML = '<td class="l">' + name + '</td><td>' + s.time + '</td><td class="l ' + s.cls + '"><i class="dot"></i>' + s.word + '</td><td class="l dim">' + s.next + '</td>';
+    }
+  }
+  draw();
+  setInterval(draw, 30000);
+})();
+</script>
