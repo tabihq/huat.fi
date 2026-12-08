@@ -94,6 +94,7 @@ body.wide .widget.tall { height: max(520px, calc(100vh - 210px)); }
 /* The price tape: TradingView's tape component with its credit line under it. It can be dragged sideways (script in
    index.html), so sideways finger movement belongs to the tape and text is not selected while dragging. */
 .tape { min-height: 69px; border: 1px solid var(--line); border-radius: var(--rad); background: var(--panel); margin-bottom: var(--gap); overflow: hidden; }
+.tape.tape-f { min-height: 46px; }
 .tape tv-ticker-tape { display: block; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .tape tv-ticker-tape.dragging { cursor: grabbing; }
 main:has(> .tape) { padding: var(--gap); }

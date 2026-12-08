@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>The price tape on every page</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>The price tape on every page</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script src="pages.js"></script>
+<script>
+// A click in the tape arrives as ?tvwidgetsymbol=EXCHANGE:TICKER on the page the visitor was on.
+window.TEST_LIMIT = 40000;
+var w, d, wait = Pages.wait;
+test('where a clicked name goes', async function (t) {
+  w = await Pages.open('/_dev/bond?mock=1'); d = w.document;
+  var T = w.HuatTape;
+  t.eq([T.pageName('/beta/research'), T.pageName('/beta/trade.html'), T.pageName('/beta/'), T.target('research'), T.target('trade'), T.target('bonds'), T.target('')], ['research', 'trade', 'beta', 'research', 'trade', 'chart', 'chart'], 'each page gives its own address, the others give the Chart page');
+  t.eq([T.route('chart', 'CAPITALCOM:VIX'), T.route('chart', 'nasdaq:nvda')], [{ query: '?t=CAPITALCOM%3AVIX' }, { query: '?t=NASDAQ%3ANVDA' }], 'Chart takes the name as it is');
+  t.eq([T.route('research', 'NASDAQ:NVDA'), T.route('trade', 'NASDAQ:NVDA'), T.route('trade', 'COINBASE:BTCUSD')], [{ query: '?s=NVDA' }, { query: '?s=NVDA' }, { query: '?s=BTC' }], 'Research and Trade take the ticker');
+  t.eq([T.route('research', 'CAPITALCOM:VIX'), T.route('research', 'COINBASE:BTCUSD'), T.route('trade', 'OANDA:XAUUSD')], [{ go: 'chart?t=CAPITALCOM%3AVIX&from=research' }, { go: 'chart?t=COINBASE%3ABTCUSD&from=research' }, { go: 'chart?t=OANDA%3AXAUUSD&from=trade' }], 'a name the page has nothing for goes on to the Chart page');
+  t.eq([T.route('research', '<script>'), T.route('trade', ''), T.route('chart', 'A:B:C')], [null, null, null], 'anything that is not a symbol is ignored');
+  var box = d.querySelector('.tape-f'), cfg = { symbols: { length: Number(box.getAttribute('data-names')) }, largeChartUrl: box.getAttribute('data-opens') };
+  t.ok(box.parentNode.tagName === 'MAIN' && cfg.symbols.length === 23 && /\/chart$/.test(cfg.largeChartUrl), 'the tape is on a page that is not Chart, Research or Trade, and opens the Chart page: ' + cfg.largeChartUrl);
+});
+test('the pages read the clicked name', async function (t) {
+  w = await Pages.open('/_dev/research?mock=1&tvwidgetsymbol=NASDAQ%3AAAPL'); d = w.document;
+  await wait(600);
+  t.eq([w.location.search, d.getElementById('rs-sym').textContent, /\/research$/.test(d.querySelector('.tape-f').getAttribute('data-opens'))], ['?s=AAPL&mock=1', 'AAPL', true], 'Research shows the company and tidies the address');
+  w = await Pages.open('/_dev/trade?mock=1&tvwidgetsymbol=COINBASE%3ABTCUSD'); d = w.document;
+  await wait(600);
+  t.eq([w.location.search.indexOf('s=BTC') >= 0, /\/trade$/.test(d.querySelector('.tape-f').getAttribute('data-opens'))], [true, true], 'Trade shows the instrument');
+  // The hand-over to the Chart page and the Markets page load TradingView's own frames, so they are checked by hand.
+  t.eq(Pages.errors, [], 'no script errors on the pages');
+});
+</script>
+</html>
