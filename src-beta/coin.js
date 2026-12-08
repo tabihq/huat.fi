@@ -90,12 +90,15 @@
     var moves = [['24h', first(c.price_change_percentage_24h_in_currency, c.price_change_percentage_24h)], ['7d', c.price_change_percentage_7d_in_currency],
       ['30d', c.price_change_percentage_30d_in_currency], ['1y', c.price_change_percentage_1y_in_currency]];
     var asOf = Date.parse(String(c.last_updated || ''));
+    var px = pos(c.current_price), lo = pos(c.low_24h), hi = pos(c.high_24h);
+    if (px && lo && px < lo) lo = px;               // CoinGecko refreshes the day's range less often than the price, and the
+    if (px && hi && px > hi) hi = px;               // newest price is itself one of the last 24 hours' prices, so it widens the range
     return {
       id: typeof c.id === 'string' ? c.id : '', name: String(c.name || '').slice(0, 60), sym: sym,
       link: typeof c.id === 'string' && c.id ? 'https://www.coingecko.com/en/coins/' + encodeURIComponent(c.id) : '',
       rank: rank ? 'Rank #' + F.num(rank) : '',     // by market cap, among all the coins CoinGecko tracks
       price: usd(c.current_price),
-      range: pos(c.low_24h) && pos(c.high_24h) ? usd(c.low_24h) + ' \u2013 ' + usd(c.high_24h) : '',
+      range: lo && hi ? usd(lo) + ' \u2013 ' + usd(hi) : '',
       asOf: isNum(asOf) ? asOf : null,
       cards: [
         { k: 'Market cap', v: F.compactMoney(cap), s: cap && pos(total) ? part(cap, total) + ' of all crypto' : '',

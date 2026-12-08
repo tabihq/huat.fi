@@ -53,6 +53,8 @@ test('what the strip says', function (t) {
     [['Circulating', '120M ETH', 'no maximum supply'], ['Circulating', '300M ABC', '30.0% of 1B total']], 'supply without a maximum');
   t.eq([C.facts({ current_price: 0.4321 }).price, C.facts({ current_price: 0.00001234 }).price, C.facts({ current_price: 12.5 }).price], ['$0.4321', '$0.00001234', '$12.50'], 'small prices keep four figures');
   t.eq(C.facts({ price_change_percentage_24h: -2 }).moves[0], { k: '24h', v: '-2.0%', tone: 'down' }, 'the day\'s change is taken from either field');
+  t.eq([C.facts({ current_price: 58.65, low_24h: 58.69, high_24h: 61.01 }).range, C.facts({ current_price: 62, low_24h: 58.69, high_24h: 61.01 }).range, C.facts({ low_24h: 58.69, high_24h: 61.01 }).range],
+    ['$58.65 \u2013 $61.01', '$58.69 \u2013 $62.00', '$58.69 \u2013 $61.01'], 'a price past the 24h range widens it, since the range is refreshed less often than the price');
   var none = C.facts({}, null);
   t.eq([none.cards.map(function (c) { return c.v; }), none.moves.map(function (m) { return m.v + m.tone; }), none.name, none.rank, none.link, none.range, none.asOf],
     [['\u2014', '\u2014', '\u2014', '\u2014', '\u2014', '\u2014'], ['\u2014', '\u2014', '\u2014', '\u2014'], '', '', '', '', null], 'nothing known: dashes, never a made-up zero');
