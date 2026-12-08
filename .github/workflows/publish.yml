@@ -1,13 +1,16 @@
 # Rebuilds the pages with fresh data and publishes them to GitHub Pages.
-# Runs when a file changes, every 20 minutes on a timer, and on demand (Actions tab -> Build and publish -> Run workflow).
+# Runs when a file changes, on a timer, and on demand (Actions tab -> Build and publish -> Run workflow).
+# GitHub starts timed runs only now and then (a few times a day in practice, whatever the timer says), so the last
+# job below can start the next run itself. That is switched on in the repository's settings: see the note above it.
 name: Build and publish
 
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "7,27,47 * * * *"   # every 20 minutes, every day: Telegram headlines and Fed odds stay fresh, and the day's
-                                # exchange rates (about 15:00 UTC) and US Treasury yields (about 23:00 UTC) are picked up
+    - cron: "7,27,47 * * * *"   # asked for every 20 minutes, every day: Telegram headlines and Fed odds stay fresh, and
+                                # the day's exchange rates (about 15:00 UTC) and US Treasury yields (about 23:00 UTC)
+                                # are picked up
   workflow_dispatch:
 
 permissions:
@@ -17,7 +20,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: true      # a newer run replaces an older one, also one that is waiting to start the next run
 
 jobs:
   build:
@@ -28,20 +31,23 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      # The Bitcoin on-chain figures move once a day and their source allows few requests, so they are carried from
-      # one run to the next in .cache and fetched again only every few hours (build.py decides when).
+      # Two things are carried from one run to the next in .cache: the Bitcoin on-chain figures (they move once a day
+      # and their source allows few requests, so build.py fetches them again only every few hours) and the Telegram
+      # posts already collected, so that posts made between two runs are not lost. build.py says when either changed.
       - uses: actions/cache/restore@v6
         with:
           path: .cache
-          key: onchain-${{ github.run_id }}
-          restore-keys: onchain-
+          key: site-cache-${{ github.run_id }}
+          restore-keys: |
+            site-cache-
+            onchain-
       - id: build
         run: python build.py          # if a data source is down this fails and the last good site stays online
-      - if: steps.build.outputs.onchain_refreshed == 'true'
+      - if: steps.build.outputs.cache_changed == 'true'
         uses: actions/cache/save@v6
         with:
           path: .cache
-          key: onchain-${{ github.run_id }}
+          key: site-cache-${{ github.run_id }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
@@ -55,3 +61,28 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # Starts the next run, so the site keeps itself fresh without waiting for GitHub's timer.
+  # It does nothing until the repository's environment named "refresh-timer" is given a wait timer (Settings ->
+  # Environments -> refresh-timer -> Wait timer, 15 minutes). GitHub then holds this job for that long without using
+  # a machine, and the job starts the workflow again. Without the wait timer the job would run straight away, so it
+  # looks at how long the run has been going and starts nothing unless at least ten minutes have passed.
+  # To switch this off again, remove the wait timer.
+  again:
+    needs: [build, deploy]
+    if: ${{ !cancelled() }}         # also after a failed build, so one bad data source does not stop the refreshing
+    runs-on: ubuntu-latest
+    environment: refresh-timer
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
+          waited=$(( $(date +%s) - $(date -d "$started" +%s) ))
+          if [ "$waited" -ge 600 ]; then
+            gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref main
+          else
+            echo "This run began $waited seconds ago: the refresh-timer environment has no wait timer, so no new run is started."
+          fi

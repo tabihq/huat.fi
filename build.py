@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from html.parser import HTMLParser
@@ -453,8 +454,13 @@ def build_fed(now: datetime) -> tuple[str, str]:
 
 # ---------------------------------------------------------------- headlines from Telegram
 # Public Telegram channels have a web preview (t.me/s/<channel>) that anyone can open without an account. Browsers are
-# not allowed to load it from another site's page, so the latest posts are read here, when the site is built, and
-# written into the home page with a link back to each post. To change the channels, edit this list.
+# not allowed to load it from another site's page, so the posts are read here, when the site is built, and written
+# into the home page with a link back to each post. To change the channels, edit this list.
+#
+# A preview page shows a channel's 20 newest posts, and a busy channel posts more than that between two builds. So
+# each build reads on, page by page, until it meets what an earlier build already collected (kept in
+# .cache/telegram.json, which GitHub carries from one run to the next), and the home page gets the last day's posts
+# instead of only the newest handful.
 TELEGRAM = [  # (channel name in its t.me address, name shown)
     ("financialjuice", "FinancialJuice"),        # the channel FinancialJuice itself runs
     ("WatcherGuru", "Watcher Guru"),             # carries Telegram's verified mark
@@ -463,10 +469,21 @@ TELEGRAM = [  # (channel name in its t.me address, name shown)
 ]
 # Checked and left out: "PolymarketIntel" and "KalshiPolitics" on Telegram are not the X accounts of those names (the
 # first posts crypto scams). Look at a channel's recent posts before adding it here: anyone can take any name.
+TG_CACHE = HERE / ".cache" / "telegram.json"
+TG_KEEP = timedelta(hours=24)   # how far back the Telegram tab reaches
+TG_MAX = 300                    # and never more posts than this, so the home page stays light
+TG_PAGES = 12                   # catching up after a long gap: at most this many older pages per channel in one build
+TG_MEDIA = {                    # a post without words is still listed, as "(picture)" and so on
+    "tgme_widget_message_photo_wrap": "picture", "tgme_widget_message_video_player": "video",
+    "tgme_widget_message_roundvideo_player": "video", "tgme_widget_message_poll": "poll",
+    "tgme_widget_message_document_wrap": "file", "tgme_widget_message_voice": "voice message",
+    "tgme_widget_message_sticker_wrap": "sticker",
+}
+TG_URL = re.compile(r"https://t\.me/[A-Za-z0-9_]+/\d+")
 
 
 class TelegramPreview(HTMLParser):
-    """Pulls (post address, time, text) out of a channel's preview page."""
+    """Pulls (post address, time, text, kind of attachment) out of a channel's preview page."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -476,7 +493,7 @@ class TelegramPreview(HTMLParser):
         a = dict(attrs)
         cls = a.get("class") or ""
         if tag == "div" and a.get("data-post"):
-            self.cur = {"post": a["data-post"], "text": [], "time": None}
+            self.cur = {"post": a["data-post"], "text": [], "time": None, "kind": None}
             self.posts.append(self.cur)
         elif self.cur is None:
             return
@@ -490,6 +507,8 @@ class TelegramPreview(HTMLParser):
             self.cur["text"] = []   # a post that quotes another carries two text blocks; the last one is its own
         elif tag == "time" and a.get("datetime") and self.cur["time"] is None:
             self.cur["time"] = a["datetime"]
+        elif self.cur["kind"] is None:
+            self.cur["kind"] = next((TG_MEDIA[c] for c in cls.split() if c in TG_MEDIA), None)
 
     def handle_endtag(self, tag):
         if self.depth and tag == "div":
@@ -500,35 +519,86 @@ class TelegramPreview(HTMLParser):
             self.cur["text"].append(data)
 
 
-def telegram_posts(now: datetime) -> list[dict]:
-    """Recent posts of every channel in TELEGRAM, newest first. A channel that cannot be read is skipped."""
-    out = []
-    for channel, name in TELEGRAM:
-        try:
-            r = requests.get(f"https://t.me/s/{channel}", headers=UA, timeout=45, allow_redirects=False)
-            r.raise_for_status()
-            if r.status_code != 200:
-                raise RuntimeError(f"no public preview (HTTP {r.status_code})")
-            page = TelegramPreview()
-            page.feed(r.text)
-        except Exception as err:   # noqa: BLE001 - one channel failing must not take the site down
-            print(f"Telegram: {channel} skipped ({err})", file=sys.stderr)
+def _post_number(url: str) -> int:
+    return int(url.rsplit("/", 1)[1])
+
+
+def _telegram_page(channel: str, name: str, before: int | None = None) -> tuple[list[dict], int | None]:
+    """One page of a channel's preview: its 20 newest posts, or the 20 before post number `before`. Returns the rows
+    for the home page and the lowest post number on the page (None when the page holds no posts)."""
+    r = requests.get(f"https://t.me/s/{channel}", params={"before": before} if before else None, headers=UA, timeout=45, allow_redirects=False)
+    r.raise_for_status()
+    if r.status_code != 200:
+        raise RuntimeError(f"no public preview (HTTP {r.status_code})")
+    page = TelegramPreview()
+    page.feed(r.text)
+    rows, numbers = [], []
+    for post in page.posts:
+        m = re.fullmatch(r"[A-Za-z0-9_]+/(\d+)", post["post"])
+        if not m:
             continue
-        rows = []
-        for post in page.posts:
-            text = re.sub(r"\s+", " ", "".join(post["text"])).strip()
-            if not text or not post["time"] or not re.fullmatch(r"[A-Za-z0-9_]+/\d+", post["post"]):
-                continue
+        numbers.append(int(m.group(1)))
+        text = re.sub(r"\s+", " ", "".join(post["text"])).strip() or (f"({post['kind']})" if post["kind"] else "")
+        if not text or not post["time"]:
+            continue
+        try:
+            when = datetime.fromisoformat(post["time"])
+        except ValueError:
+            continue
+        if len(text) > 420:
+            text = text[:420].rsplit(" ", 1)[0] + "…"
+        rows.append({"t": int(when.timestamp() * 1000), "text": text, "name": name, "url": "https://t.me/" + post["post"]})
+    return rows, (min(numbers) if numbers else None)
+
+
+def telegram_posts(now: datetime) -> tuple[list[dict], bool]:
+    """The last day's posts of every channel in TELEGRAM, newest first, and whether the list differs from the one the
+    last build kept. A channel that cannot be read keeps the posts collected earlier."""
+    names = {name for _, name in TELEGRAM}
+    try:   # what earlier builds collected; anything that does not look like one of our own rows is left behind
+        saved = json.loads(TG_CACHE.read_text(encoding="utf-8"))
+        old = [{"t": r["t"], "text": r["text"], "name": r["name"], "url": r["url"]} for r in saved["rows"]
+               if isinstance(r, dict) and isinstance(r.get("t"), int) and isinstance(r.get("text"), str)
+               and r.get("name") in names and isinstance(r.get("url"), str) and TG_URL.fullmatch(r["url"])]
+        seen = {k: v for k, v in saved["seen"].items() if isinstance(k, str) and isinstance(v, int)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        old, seen = [], {}
+    rows, seen_before = {r["url"]: r for r in old}, dict(seen)
+    cutoff = int((now - TG_KEEP).timestamp() * 1000)
+    for channel, name in TELEGRAM:
+        last, before, got, lowest_read = seen.get(channel), None, [], None   # last: the highest post number read so far
+        for _ in range(TG_PAGES + 1):
             try:
-                when = datetime.fromisoformat(post["time"])
-            except ValueError:
-                continue
-            if len(text) > 420:
-                text = text[:420].rsplit(" ", 1)[0] + "…"
-            rows.append({"t": int(when.timestamp() * 1000), "text": text, "name": name, "url": "https://t.me/" + post["post"]})
-        out += sorted(rows, key=lambda x: -x["t"])[:15]
-    print(f"Telegram: {len(out)} posts from {len({x['name'] for x in out})} of {len(TELEGRAM)} channels")
-    return sorted(out, key=lambda x: -x["t"])
+                page, lowest = _telegram_page(channel, name, before)
+            except Exception as err:   # noqa: BLE001 - one channel failing must not take the site down
+                print(f"Telegram: {channel} {'skipped' if before is None else 'not read further back'} ({err})", file=sys.stderr)
+                break
+            got += page
+            if lowest is None:
+                break
+            lowest_read = lowest
+            if (last is not None and lowest <= last + 1) or (page and min(r["t"] for r in page) < cutoff):
+                break   # met what an earlier build has, or gone back a full day
+            before = lowest
+            time.sleep(0.5)   # a short pause between pages: this is someone else's server
+        else:
+            print(f"Telegram: {channel} has more new posts than {TG_PAGES + 1} pages hold; the oldest of them are left out", file=sys.stderr)
+        if lowest_read is None:
+            continue
+        # A post in the stretch just read that is no longer on the channel was deleted there: it goes here too.
+        fresh, channels = {r["url"] for r in got}, {r["url"].rsplit("/", 1)[0] for r in got}
+        for url in [u for u in rows if u.rsplit("/", 1)[0] in channels and _post_number(u) >= lowest_read and u not in fresh]:
+            del rows[url]
+        rows.update((r["url"], r) for r in got)
+        if got:
+            seen[channel] = max(seen.get(channel, 0), max(_post_number(r["url"]) for r in got))
+    out = sorted((r for r in rows.values() if r["t"] >= cutoff), key=lambda r: (-r["t"], r["url"]))[:TG_MAX]
+    changed = out != old or seen != seen_before
+    if changed:
+        TG_CACHE.parent.mkdir(exist_ok=True)
+        TG_CACHE.write_text(json.dumps({"saved": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "seen": seen, "rows": out}, ensure_ascii=False), encoding="utf-8")
+    print(f"Telegram: {len(out)} posts of the last {int(TG_KEEP.total_seconds() // 3600)} hours from {len({x['name'] for x in out})} of {len(TELEGRAM)} channels")
+    return out, changed
 
 
 # ---------------------------------------------------------------- Bitcoin on-chain line (foot of the Crypto tile)
@@ -744,10 +814,11 @@ def render(file: str, title: str, body: str, built: str, src: Path = SRC, url: s
 
 def gather(now: datetime) -> tuple[dict, str, bool]:
     """Fetches the day's data and returns the text that fills each {{placeholder}}, the yield-curve date, and whether
-    the Bitcoin on-chain figures were fetched afresh."""
+    anything kept in .cache between builds changed (the Bitcoin on-chain figures, the Telegram posts)."""
     curve = build_curve()
     fed_tag, fed_body = build_fed(now)
     onchain, onchain_fetched = onchain_data(now)
+    telegram, telegram_changed = telegram_posts(now)
     tokens = {
         "{{curve_date}}": curve["curves"][0]["date"],
         "{{curve_summary}}": escape(curve_summary(curve)),
@@ -761,10 +832,10 @@ def gather(now: datetime) -> tuple[dict, str, bool]:
         "{{fed_tile}}": fed_body,
         "{{btc_line}}": onchain_line(onchain, now),
         # "<" is written as \u003c so that no post text can end the script block it is placed in
-        "{{tg_posts}}": json.dumps(telegram_posts(now), ensure_ascii=False).replace("<", "\\u003c"),
+        "{{tg_posts}}": json.dumps(telegram, ensure_ascii=False).replace("<", "\\u003c"),
         "{{built_iso}}": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    return tokens, curve["curves"][0]["date"], onchain_fetched
+    return tokens, curve["curves"][0]["date"], onchain_fetched or telegram_changed
 
 
 def main():
@@ -780,10 +851,10 @@ def main():
         if not TOKENS_FILE.exists():
             sys.exit("No saved data yet: run a full  python build.py  once first.")
         saved = json.loads(TOKENS_FILE.read_text(encoding="utf-8"))
-        tokens, curve_date, built, onchain_fetched = saved["tokens"], saved["curve_date"], saved["built"], False
+        tokens, curve_date, built, cache_changed = saved["tokens"], saved["curve_date"], saved["built"], False
     else:
         built = now.strftime("%d %b %Y %H:%M UTC")
-        tokens, curve_date, onchain_fetched = gather(now)
+        tokens, curve_date, cache_changed = gather(now)
         if not os.environ.get("GITHUB_ACTIONS"):   # on your own computer only: lets --offline rebuild without downloading
             TOKENS_FILE.parent.mkdir(exist_ok=True)
             TOKENS_FILE.write_text(json.dumps({"tokens": tokens, "curve_date": curve_date, "built": built}, ensure_ascii=False), encoding="utf-8")
@@ -810,9 +881,9 @@ def main():
             (out / file).write_text(html, encoding="utf-8")
             written += 1
     (OUT / ".nojekyll").write_text("", encoding="utf-8")
-    if onchain_fetched and os.environ.get("GITHUB_OUTPUT"):   # tells the workflow to keep the refreshed figures for the next run
+    if cache_changed and os.environ.get("GITHUB_OUTPUT"):   # tells the workflow to keep .cache for the next run
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-            f.write("onchain_refreshed=true\n")
+            f.write("cache_changed=true\n")
     print(f"Built {written} pages in {OUT}  (yield curve {curve_date}; data of {built}{', reused' if args.offline else ''})")
 
 

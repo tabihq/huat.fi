@@ -4,7 +4,7 @@ The pages behind [huat.fi](https://huat.fi). A free market dashboard made of pla
 
 ## How it works
 
-`build.py` downloads the day's data and writes the finished pages into `site/`. A scheduled job (`.github/workflows/publish.yml`) runs it every 20 minutes and publishes the result with GitHub Pages.
+`build.py` downloads the day's data and writes the finished pages into `site/`. A job on GitHub (`.github/workflows/publish.yml`) runs it when a file changes and on a timer, and publishes the result with GitHub Pages. GitHub starts timed runs only now and then, so the same file can start the next run itself once a wait timer is set on the repository's `refresh-timer` environment (the note in that file says how).
 
 | Page | Where the data comes from |
 |---|---|
@@ -13,7 +13,7 @@ The pages behind [huat.fi](https://huat.fi). A free market dashboard made of pla
 | Fed rate odds (home page) | Prices from Kalshi's public market-data address, read when the site is built and shown with their source and time. If they cannot be read: this site's own rougher estimate from U.S. Treasury daily bill rates and the effective federal funds rate (Federal Reserve Bank of New York) |
 | Bitcoin on-chain line (Crypto tile) | Realized price, coin supply and the daily prices behind "days since the low" from Coin Metrics community data (CC BY-NC 4.0); CVDD and balanced price worked out in `build.py` with the standard formulas from those and from BGeometrics' free transfer-price series; block height for the halving estimate from mempool.space. Read a few times a day when the site is built and kept in between, not on every build |
 | Trollbox chat (home page) | Messages are relayed by ntfy.sh, a free public message service, straight between visitors' browsers; nothing is stored by this site |
-| Live headlines (home page) | Public posts of a few news accounts, read from Bluesky's public address by the visitor's browser; a Telegram tab with the latest posts of a few public Telegram channels, read from their public preview pages when the site is built; an X tab that tries a list on X with X's own embed |
+| Live headlines (home page) | Public posts of a few news accounts, read from Bluesky's public address by the visitor's browser; a Telegram tab with the last day's posts of a few public Telegram channels, read from their public preview pages when the site is built and kept from one build to the next; an X tab that tries a list on X with X's own embed |
 | Home-page market panels (indices, sector map, movers, news, currencies, commodities, crypto), price chart, stock screener, economic calendar | TradingView's embeddable widgets (they load their own data in the visitor's browser) |
 | Four exact stock scans | Links to Finviz's free screener |
 
