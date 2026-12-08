@@ -36,6 +36,17 @@
   ];
   var LATER = { g5: 3, gm: 3, fcf: 3, end: 3, om: 2, eps: 2, de: 2, ni: 2 };   // columns that give way first when the table is narrower than its figures: 3 goes before 2
   function give(c) { return LATER[c[0]] ? ' sc-p' + LATER[c[0]] : ''; }
+  var ICONS = {   // small drawings for the two icon buttons of a row
+    chart: 'M4 3v10M2.5 5h3v5h-3zM11 2v12M9.5 4h3v7h-3z',
+    trade: 'M9 1L3 9h4l-1 6 6-8H8z'
+  };
+  function icon(name) {
+    var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+    svg.setAttribute('viewBox', '0 0 15 16'); svg.setAttribute('width', '13'); svg.setAttribute('height', '14'); svg.setAttribute('aria-hidden', 'true');
+    path.setAttribute('d', ICONS[name]); path.setAttribute('fill', name === 'trade' ? 'currentColor' : 'none'); path.setAttribute('stroke', 'currentColor'); path.setAttribute('stroke-width', '1.2'); path.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(path);
+    return svg;
+  }
   var FILTERS = [   // select id, row key, choices [lowest or null, highest or null, words]
     ['sc-float', 'float', [[200000, null, 'Over $200 billion'], [10000, null, 'Over $10 billion'], [2000, 10000, '$2 billion to $10 billion'], [null, 2000, 'Under $2 billion']]],
     ['sc-pe', 'pe', [[null, 15, 'Under 15'], [15, 35, '15 to 35'], [null, 50, 'Under 50']]],
@@ -138,9 +149,9 @@
         var v = value(r, c[0]), text = cell(r, c);
         return el('td', { class: (c[3] === 'growth' ? U.tone(v) : '') + give(c), title: text === F.dash && i < 5 && !r.traded ? 'A price exists only for names tradable on the paper desk.' : null }, text);
       }), el('td', { class: 'l sc-links dk-stick-r' },
-        r.file ? el('a', { class: 'dk-link', href: researchUrl(r) }, 'Research →') : el('a', { class: 'dk-link', href: filingsUrl(r), target: '_blank', rel: 'noopener nofollow', title: 'This site has no figures page for this company yet: its filings at the SEC' }, 'Filings ↗'),
-        el('a', { class: 'sc-act', href: 'chart?t=' + encodeURIComponent(r.sym), title: 'Price chart of ' + r.sym }, 'Chart'),
-        r.traded ? el('a', { class: 'sc-act sc-act-trade', href: 'trade?s=' + encodeURIComponent(r.sym) + mockQ(false), title: 'Trade ' + r.sym + ' with play money' }, 'Trade') : null));
+        r.file ? el('a', { class: 'sc-act sc-act-res', href: researchUrl(r) }, 'Research →') : el('a', { class: 'dk-link', href: filingsUrl(r), target: '_blank', rel: 'noopener nofollow', title: 'This site has no figures page for this company yet: its filings at the SEC' }, 'Filings ↗'),
+        el('a', { class: 'sc-act', href: 'chart?t=' + encodeURIComponent(r.sym), title: 'Price chart of ' + r.sym, 'aria-label': 'Price chart of ' + r.sym }, icon('chart')),
+        r.traded ? el('a', { class: 'sc-act sc-act-trade', href: 'trade?s=' + encodeURIComponent(r.sym) + mockQ(false), title: 'Trade ' + r.sym + ' with play money', 'aria-label': 'Trade ' + r.sym + ' with play money' }, icon('trade')) : null));
     });
     if (!rows.length) body = [el('tr', null, el('td', { class: 'dk-empty', colspan: COLS.length + 1 }, s.rows.length ? ($('sc-watch').checked && !watched.length ? 'Your watchlist is empty. Mark a company with the star next to its ticker.' : 'No company passes these filters.') : 'The list could not be loaded. Try again in a minute.'))];
     $('sc-table').replaceChildren(el('table', { class: 'dk-table' }, el('thead', null, head), el('tbody', null, body)));
