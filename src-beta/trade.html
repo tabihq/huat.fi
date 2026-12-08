@@ -1,7 +1,7 @@
 <h1 class="sr">Paper trading</h1>
 <p class="note tr-top"><b>Paper trading.</b> Play money only. No real orders are placed. Fills are simulated; not investment advice.</p>
 
-<div class="dk-grid" id="tr">
+<div class="dk-grid" id="tr" data-layout="trade">
   <section class="dk-banner dk-full dk-p1" aria-label="Instrument">
     <div class="dk-id">
       <h2 class="dk-sym" id="tr-sym">&ndash;</h2>
@@ -24,22 +24,22 @@
   </section>
 
   <div class="dk-col dk-s6">
-    <section class="box dk-p3" aria-label="Price chart">
+    <section class="box dk-p3" aria-label="Price chart" data-id="chart" data-w="6" data-o="1">
       <div class="box-h"><b>Price</b><span id="tr-sizes"></span></div>
       <div class="box-b dk-pad dk-low"><div class="dk-chart" id="tr-chart" style="--dk-h:340px"><p class="dk-loading">Loading prices.</p></div></div>
     </section>
-    <section class="box dk-grow dk-p6" aria-label="Orders, positions and fills">
+    <section class="box dk-grow dk-p6" aria-label="Orders, positions and fills" data-id="blotter" data-w="6" data-o="4">
       <div class="box-h"><span id="tr-tabs"></span><span class="dim" id="tr-day"></span></div>
       <div class="box-b dk-scroll" id="tr-blotter"></div>
     </section>
   </div>
 
   <div class="dk-col dk-s3 dk-split">
-    <section class="box dk-p4" aria-label="Order book">
+    <section class="box dk-p4" aria-label="Order book" data-id="book" data-w="3" data-o="2">
       <div class="box-h"><b>Order book</b></div>
       <div class="box-b"><div class="dk-book" id="tr-book"><p class="dk-loading">Loading the book.</p></div></div>
     </section>
-    <section class="box dk-grow dk-p5" aria-label="Time and sales">
+    <section class="box dk-grow dk-p5" aria-label="Time and sales" data-id="tape" data-w="3" data-o="5">
       <div class="box-h"><b>Time and sales</b></div>
       <div class="box-b dk-scroll">
         <table class="dk-table dk-tape"><thead><tr><th scope="col" class="l">Time</th><th scope="col">Price</th><th scope="col">Size</th></tr></thead>
@@ -49,7 +49,7 @@
   </div>
 
   <div class="dk-col dk-s3">
-    <section class="box dk-p2" aria-label="Order ticket">
+    <section class="box dk-p2" aria-label="Order ticket" data-id="ticket" data-w="3" data-o="3">
       <div class="box-h"><b>Order ticket</b><span class="tag dk-quiet">Play money</span></div>
       <div class="box-b dk-pad">
         <form class="dk-ticket" id="tr-form" novalidate>
@@ -84,7 +84,7 @@
         </form>
       </div>
     </section>
-    <section class="box" aria-label="How this works">
+    <section class="box" aria-label="How this works" data-id="how" data-w="3" data-o="6">
       <div class="box-b dk-pad">
         <p class="dk-msg dk-warn" id="tr-unsaved" hidden>This browser is not keeping the paper account. It will be gone when the page closes.</p>
         <p class="note" id="tr-token-note" hidden></p>
@@ -107,3 +107,4 @@
 <script src="paper.js?v={{v}}"></script>
 <script src="perf.js?v={{v}}"></script>
 <script src="page-trade.js?v={{v}}"></script>
+<script src="layout.js?v={{v}}"></script>

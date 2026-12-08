@@ -52,6 +52,6 @@ Three beta pages work in the visitor's browser and need no server:
 
 - **Screener** lists every exchange-listed company that files with the SEC, one line each, from `src-beta/research/screener.json`. `python refresh_research.py --screener` builds that file from the SEC's two nightly bulk files, which are over a gigabyte each and stay in `.cache/`. Only the names tradable on the paper desk get a price; TradingView's screener is the page's second tab and is loaded only when that tab is opened.
 
-Add `?mock=1` to a desk page's address to run it on simulated prices. The scripts are `ui.js`, `charts.js`, `market.js`, `paper.js`, `perf.js` and one `page-*.js` per page, all in `src-beta/`. Their tests are pages under `tests/`, run in a headless browser with `python tests/browser.py run`.
+Add `?mock=1` to a desk page's address to run it on simulated prices. The scripts are `ui.js`, `charts.js`, `market.js`, `paper.js`, `perf.js`, `layout.js` (the "Edit layout" button of the desk pages; the layout is kept in the browser), `troll.js` (the chat tab) and one `page-*.js` per page, all in `src-beta/`. Their tests are pages under `tests/`, run in a headless browser with `python tests/browser.py run`.
 
 Nothing here is investment advice. Data can be late, revised or wrong.

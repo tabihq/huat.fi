@@ -16,23 +16,23 @@
   <div class="card"><div class="k" title="Return: the change in net worth since the start, next to the same money held in the benchmark. Largest fall: the deepest drop from an earlier high. Sharpe: return for the risk taken. Beta: how strongly the account moves with the benchmark.">Risk and return</div><div class="v" id="pf-ret">&ndash;</div><div class="s" id="pf-risk"></div></div>
 </div>
 
-<div class="dk-grid" id="pf">
+<div class="dk-grid" id="pf" data-layout="portfolio">
   <div class="dk-col dk-s8">
-    <section class="box" aria-label="Performance against the benchmark">
+    <section class="box" aria-label="Performance against the benchmark" data-id="performance" data-w="8" data-o="1">
       <div class="box-h"><b>Performance against SPY</b><span id="pf-ranges"></span></div>
       <div class="box-b dk-pad dk-low"><div class="dk-chart" id="pf-chart" style="--dk-h:260px"><p class="dk-loading">Working out the history.</p></div><p class="note" id="pf-chart-note"></p></div>
     </section>
-    <section class="box" aria-label="Holdings">
+    <section class="box" aria-label="Holdings" data-id="holdings" data-w="8" data-o="3">
       <div class="box-h"><b>Holdings</b><span id="pf-filters"></span></div>
       <div class="box-b dk-scroll" id="pf-holdings" style="--dk-max:520px"></div>
     </section>
-    <section class="box" aria-label="Activity">
+    <section class="box" aria-label="Activity" data-id="activity" data-w="8" data-o="5">
       <div class="box-h"><span id="pf-act-tabs"></span></div>
       <div class="box-b dk-scroll" id="pf-activity"></div>
     </section>
   </div>
   <div class="dk-col dk-split">
-    <section class="box" aria-label="Allocation">
+    <section class="box" aria-label="Allocation" data-id="allocation" data-w="4" data-o="2">
       <div class="box-h"><b>Allocation</b></div>
       <div class="box-b dk-pad">
         <div id="pf-donut"></div>
@@ -48,7 +48,7 @@
         <p class="dk-msg" id="pf-t-msg" role="status"></p>
       </div>
     </section>
-    <section class="box" aria-label="Rebalance preview">
+    <section class="box" aria-label="Rebalance preview" data-id="rebalance" data-w="4" data-o="4">
       <div class="box-h"><b>Rebalance preview</b></div>
       <div class="box-b dk-pad">
         <p id="pf-drift"></p>
@@ -57,7 +57,7 @@
         <p class="note">A preview only: nothing is placed. Each link opens the Trade page with the order filled in.</p>
       </div>
     </section>
-    <section class="box" aria-label="Account">
+    <section class="box" aria-label="Account" data-id="account" data-w="4" data-o="6">
       <div class="box-h"><b>Account</b></div>
       <div class="box-b dk-pad">
         <p class="note">The account is kept in this browser only. Nothing is sent anywhere, and clearing this site's data removes it.</p>
@@ -103,3 +103,4 @@
 <script src="paper.js?v={{v}}"></script>
 <script src="perf.js?v={{v}}"></script>
 <script src="page-portfolio.js?v={{v}}"></script>
+<script src="layout.js?v={{v}}"></script>

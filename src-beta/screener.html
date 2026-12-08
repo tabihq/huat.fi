@@ -3,8 +3,8 @@
 
 <p class="sc-top" id="sc-preset-row"><span class="dim">Presets</span><span class="tabs" id="sc-presets" role="group" aria-label="Ready-made screens"></span><span class="note" id="sc-preset-note" role="status"></span></p>
 
-<div class="dk-grid" id="sc-list">
-  <aside class="box" aria-label="Filters">
+<div class="dk-grid" id="sc-list" data-layout="screener">
+  <aside class="box" aria-label="Filters" data-id="filters" data-w="2" data-o="1">
     <div class="box-h"><b>Filters</b><button type="button" class="ghost" id="sc-reset">Reset</button></div>
     <form class="box-b dk-pad" id="sc-filters" novalidate>
       <label>Ticker or name<input id="sc-q" type="search" autocomplete="off" spellcheck="false"></label>
@@ -20,7 +20,7 @@
       <label class="sc-check"><input type="checkbox" id="sc-first" checked> Tradable names first</label>
     </form>
   </aside>
-  <section class="box" aria-label="Companies">
+  <section class="box" aria-label="Companies" data-id="companies" data-w="10" data-o="2">
     <div class="box-b dk-scroll" id="sc-table" style="--dk-max:none"><p class="dk-loading">Loading the list of companies.</p></div>
     <div class="box-f sc-pages"><span id="sc-showing"></span><span><button type="button" class="ghost" id="sc-prev" disabled>Previous</button> <button type="button" class="ghost" id="sc-next" disabled>Next</button></span></div>
   </section>
@@ -129,3 +129,4 @@
 <script src="ui.js?v={{v}}"></script>
 <script src="market.js?v={{v}}"></script>
 <script src="page-screener.js?v={{v}}"></script>
+<script src="layout.js?v={{v}}"></script>

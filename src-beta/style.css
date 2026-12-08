@@ -581,3 +581,18 @@ a.dk-tk:hover { text-decoration: underline; }
 /* The hidden attribute still hides a piece of the kit that sets its own display. Keep this the last rule. */
 [class*="dk-"][hidden] { display: none; }
 /* ==== desk kit: end ==== */
+
+/* ==== Edit layout on the desk pages (layout.js) ====
+   .lay-on is put on the element that holds a page's panels once the visitor has changed the layout, and while editing:
+   one grid of twelve columns, stacks dissolved, every tile at its own width (--lw), place (--lo) and, if set, height (--lh).
+   On a phone the class is never there, so the page's own stacked layout stays. */
+.lay-on { display: grid !important; grid-template-columns: repeat(12, minmax(0, 1fr)) !important; gap: var(--gap); align-items: stretch; }
+.lay-on .dk-col { display: contents; }
+.lay-on > :not([data-id]):not(.dk-col) { grid-column: 1 / -1 !important; order: -1; }
+.lay-on [data-id] { grid-column: span var(--lw, 4) !important; order: var(--lo, 0); position: relative; min-width: 0; margin: 0; }
+.lay-on [data-id].lay-h { height: var(--lh); overflow: auto; }
+.lay-on [data-id][hidden] { display: none !important; }
+@media (max-width: 1199px) { .lay-on [data-id] { grid-column: span 6 !important; } .lay-on [data-id].lay-wide { grid-column: 1 / -1 !important; } }
+@media (max-width: 760px) { body:not(:has(.dash)) header .edit { display: none; } }
+body.editing .lay-on { user-select: none; -webkit-user-select: none; }
+body.editing .lay-on [data-id] { min-height: 120px; }

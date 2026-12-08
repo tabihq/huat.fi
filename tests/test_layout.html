@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Edit layout on the desk pages</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>Edit layout on the desk pages</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script src="pages.js"></script>
+<script>
+// The layout editor on a real desk page in a frame: nothing changes until the visitor edits; changes are kept and can be undone.
+window.TEST_LIMIT = 40000;
+var w, d, wait = Pages.wait, KEY = 'huat.beta.layout.trade.1';
+function root() { return d.querySelector('[data-layout]'); }
+function tile(id) { return d.querySelector('[data-id="' + id + '"]'); }
+function act(id, name) { tile(id).querySelector('.cover [data-act="' + name + '"]').click(); }
+function editButton() { return d.querySelector('header .edit'); }
+
+test('edit, keep, and go back to the designed layout', async function (t) {
+  localStorage.removeItem(KEY);
+  w = await Pages.open('/_dev/trade?mock=1'); d = w.document;
+  t.eq([root().className.indexOf('lay-on') < 0, editButton().textContent, d.querySelectorAll('.cover').length], [true, 'Edit layout', 0], 'the page starts in its designed layout');
+  editButton().click(); await wait(50);
+  t.eq([d.body.classList.contains('editing'), root().classList.contains('lay-on'), d.querySelectorAll('.cover').length, d.querySelector('.editbar').hidden], [true, true, 6, false], 'editing shows a cover on each of the six panels');
+  t.eq(localStorage.getItem(KEY), null, 'looking is not saving');
+  act('chart', 'wide'); act('chart', 'tall');
+  t.eq([tile('chart').style.getPropertyValue('--lw'), tile('chart').classList.contains('lay-h')], ['7', true], 'a panel is made wider and given a height');
+  var before = tile('book').style.getPropertyValue('--lo');
+  act('book', 'fwd');
+  t.ok(Number(tile('book').style.getPropertyValue('--lo')) === Number(before) + 1, 'and moved one place later');
+  act('how', 'hide');
+  var back = d.querySelector('.editbar [data-show="how"]');
+  t.ok(tile('how').hidden && back && back.textContent === '+ How this works', 'a hidden panel waits in the bar');
+  d.querySelector('.editbar > button:last-child').click(); await wait(50);
+  t.eq([d.body.classList.contains('editing'), root().classList.contains('lay-on'), editButton().textContent], [false, true, 'Edit layout'], 'done: the new layout stays');
+  var kept = JSON.parse(localStorage.getItem(KEY));
+  t.eq([kept.w.chart, kept.hidden, kept.order.indexOf('ticket') < kept.order.indexOf('book')], [7, ['how'], true], 'and is kept in this browser');
+  w = await Pages.open('/_dev/trade?mock=1&again=1'); d = w.document;
+  t.eq([root().classList.contains('lay-on'), tile('chart').style.getPropertyValue('--lw'), tile('how').hidden], [true, '7', true], 'it is there again after a reload');
+  t.ok(d.getElementById('tr-submit') || d.querySelector('#tr button[type="submit"]'), 'the order ticket is still on the page');
+  editButton().click(); await wait(50);
+  d.querySelector('.editbar [data-show="how"]').click();
+  t.ok(!tile('how').hidden, 'a hidden panel comes back');
+  act('chart', 'auto');
+  t.ok(!tile('chart').classList.contains('lay-h'), 'a height can be given up again');
+  d.querySelector('.editbar > button.ghost').click(); await wait(50);
+  t.eq([localStorage.getItem(KEY), root().classList.contains('lay-on'), tile('chart').style.getPropertyValue('--lw')], [null, true, '6'], 'reset forgets the saved layout (the grid stays while editing)');
+  editButton().click(); await wait(50);
+  t.eq([root().classList.contains('lay-on'), tile('chart').style.getPropertyValue('--lw'), d.body.classList.contains('editing')], [false, '', false], 'and after Done the designed layout is back');
+  localStorage.setItem(KEY, '{"order":["nope","chart","chart"],"w":{"chart":"<b>","book":99},"h":7,"hidden":"all"}');
+  w = await Pages.open('/_dev/trade?mock=1&bad=1'); d = w.document;
+  t.eq([tile('chart').style.getPropertyValue('--lw'), tile('book').style.getPropertyValue('--lw'), d.querySelectorAll('[data-id][hidden]').length], ['6', '12', 0], 'a damaged saved layout is read safely');
+  localStorage.removeItem(KEY);
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
+test('the other desk pages have it too', async function (t) {
+  for (var p of [['portfolio', 6], ['research&s=NVDA', 6], ['screener', 2]]) {
+    w = await Pages.open('/_dev/' + p[0].split('&')[0] + '?mock=1' + (p[0].indexOf('&') > 0 ? '&' + p[0].split('&')[1] : '')); d = w.document;
+    await wait(300);
+    editButton().click(); await wait(50);
+    t.eq([root().classList.contains('lay-on'), d.querySelectorAll('.cover').length], [true, p[1]], p[0].split('&')[0] + ': panels can be edited');
+    editButton().click(); await wait(50);
+    t.ok(!root().classList.contains('lay-on'), p[0].split('&')[0] + ': and nothing changes without an edit');
+  }
+  t.eq(Pages.errors, [], 'no script errors on the pages');
+});
+</script>

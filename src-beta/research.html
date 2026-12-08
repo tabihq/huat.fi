@@ -16,28 +16,28 @@
 
   <div class="dk-full" id="rs-body" hidden>
     <div class="cards dk-kpis dk-8" id="rs-kpis"></div>
-    <div class="dk-grid rs-panels">
-      <section class="box dk-s6" aria-label="Revenue and earnings">
+    <div class="dk-grid rs-panels" data-layout="research">
+      <section class="box dk-s6" aria-label="Revenue and earnings" data-id="revenue" data-w="6" data-o="1">
         <div class="box-h"><b>Revenue and net income</b></div>
         <div class="box-b dk-pad dk-low"><div class="dk-chart" id="rs-c-rev"></div></div>
       </section>
-      <section class="box dk-s6" aria-label="From revenue to net income">
+      <section class="box dk-s6" aria-label="From revenue to net income" data-id="waterfall" data-w="6" data-o="2">
         <div class="box-h"><b>From revenue to net income</b><span class="dim" id="rs-wf-period"></span></div>
         <div class="box-b dk-pad dk-low"><div class="dk-chart" id="rs-c-wf"></div></div>
       </section>
-      <section class="box dk-s6" aria-label="Margins">
+      <section class="box dk-s6" aria-label="Margins" data-id="margins" data-w="6" data-o="3">
         <div class="box-h"><b>Margins, % of revenue</b></div>
         <div class="box-b dk-pad dk-low"><div class="dk-chart" id="rs-c-mar"></div></div>
       </section>
-      <section class="box dk-s6" aria-label="Balance sheet">
+      <section class="box dk-s6" aria-label="Balance sheet" data-id="balance" data-w="6" data-o="4">
         <div class="box-h"><b>What it owns and what it owes</b></div>
         <div class="box-b dk-pad dk-low"><div class="dk-chart" id="rs-c-bal"></div></div>
       </section>
-      <section class="box dk-s6" aria-label="Cash and capital">
+      <section class="box dk-s6" aria-label="Cash and capital" data-id="cash" data-w="6" data-o="5">
         <div class="box-h"><b>Cash and capital</b></div>
         <div class="box-b dk-scroll" id="rs-cash" style="--dk-max:420px"></div>
       </section>
-      <section class="box dk-s6" aria-label="Return on equity, taken apart">
+      <section class="box dk-s6" aria-label="Return on equity, taken apart" data-id="dupont" data-w="6" data-o="6">
         <div class="box-h"><b>Return on equity, taken apart</b></div>
         <div class="box-b" id="rs-dupont" style="overflow-x:auto"></div>
         <div class="box-b dk-pad">
@@ -71,3 +71,4 @@
 <script src="charts.js?v={{v}}"></script>
 <script src="market.js?v={{v}}"></script>
 <script src="page-research.js?v={{v}}"></script>
+<script src="layout.js?v={{v}}"></script>
