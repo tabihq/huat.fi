@@ -74,6 +74,15 @@ test('a wider panel takes width from its row and stays where it is', async funct
   t.eq([lw('chart'), mates.map(top), mates.reduce(function (n, id) { return n + lw(id); }, 0)], [was + 2, tops, sum], 'two steps wider: every panel of the row is still in that row and the row is as full as before');
   act('chart', 'narrow'); act('chart', 'narrow'); await wait(80);
   t.eq([lw('chart'), mates.map(top)], [was, tops], 'and back again');
+  function plot() { var g = d.querySelector('#tr-chart svg'); return g ? Number(g.getAttribute('height')) : 0; }
+  var h0 = plot();
+  for (var i = 0; i < 5; i++) act('chart', 'tall');
+  await wait(120);
+  var h1 = plot(), room = Math.round(d.getElementById('tr-chart').getBoundingClientRect().height);
+  t.ok(h1 >= h0 + 150 && h1 <= room && h1 > room - 40, 'a taller panel gets a taller chart, drawn at the new size: ' + h0 + ' to ' + h1 + ' in ' + room);
+  for (i = 0; i < 12; i++) act('chart', 'short');
+  await wait(120);
+  t.ok(plot() < h0 && plot() >= 110, 'a shorter panel gets a shorter chart, down to a smallest size: ' + plot());
   d.querySelector('.editbar > button.ghost').click(); await wait(50);
   editButton().click(); await wait(50);
   localStorage.removeItem(KEY);

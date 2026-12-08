@@ -93,15 +93,28 @@
 
   // The part every chart shares: keeping the options, drawing again on a new width, the empty sentence, cleaning up.
   function chart(el, opts, kind, render) {
-    var o = {}, dead = false, lastW = -1, ro = null;
+    var o = {}, dead = false, lastW = -1, ro = null, lastH = 0, extra = 0, MIN_PLOT = 110;
     function merge(n) { for (var k in (n || {})) o[k] = n[k]; }
     function draw() {
       if (dead) return;
       while (el.firstChild) el.removeChild(el.firstChild);
-      var w = width() || 600;
-      lastW = w;
+      var w = width() || 600, room = roomHigh(), own = o.height;
+      lastW = w; lastH = room;
       var node = null;
+      // In a panel whose size the visitor set, the chart is drawn at the height the panel leaves it. Only the plot
+      // grows or shrinks: the picture is drawn again at the new size, never stretched.
+      if (room) o.height = Math.max(MIN_PLOT, room - extra);
       try { node = render(o, w); } catch (e) { node = null; }
+      if (room && node) {
+        el.appendChild(node);
+        var over = Math.round(node.getBoundingClientRect().height - o.height);   // the legend and the read-out above the plot
+        if (over >= 0 && over < 200 && Math.abs(over - extra) > 1) {
+          extra = over; o.height = Math.max(MIN_PLOT, room - extra);
+          el.removeChild(node);
+          try { node = render(o, w); } catch (e2) { node = null; }
+        }
+      }
+      o.height = own;
       if (!node) {
         node = html('div', { color: 'var(--dim)', font: '12px/16px var(--ui)', padding: '24px 8px', 'text-align': 'center' }, typeof o.empty === 'string' && o.empty ? o.empty : 'Nothing to show yet.');
         node.className = 'hc-empty';
@@ -114,19 +127,25 @@
       if (cs) w -= (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
       return w > 0 ? Math.max(120, Math.floor(w)) : 0;
     }
+    // The height a resizable panel leaves for the chart (0 when the chart sets its own height, as on the designed page).
+    function roomHigh() {
+      if (!el.closest || !el.closest('.lay-on')) return 0;
+      return Math.max(0, Math.floor(el.clientHeight));
+    }
     function onSize() {
       var w = width();
-      if (w && Math.abs(w - lastW) > 1) draw();
+      if (w && (Math.abs(w - lastW) > 1 || Math.abs(roomHigh() - lastH) > 1)) draw();
     }
     merge(opts);
     draw();
     if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(onSize); ro.observe(el); }
-    else window.addEventListener('resize', onSize);
+    window.addEventListener('resize', onSize);   // the layout editor also says so when it has moved the panels
     return {
       update: function (n) { merge(n); draw(); },
       destroy: function () {
         dead = true;
-        if (ro) ro.disconnect(); else window.removeEventListener('resize', onSize);
+        if (ro) ro.disconnect();
+        window.removeEventListener('resize', onSize);
         while (el.firstChild) el.removeChild(el.firstChild);
       }
     };

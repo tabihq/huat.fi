@@ -592,6 +592,13 @@ a.dk-tk:hover { text-decoration: underline; }
 .lay-on [data-id] { grid-column: span var(--lw, 4) !important; order: var(--lo, 0); position: relative; min-width: 0; margin: 0; }
 .lay-on [data-id].lay-h { height: var(--lh); overflow: auto; }
 .lay-on [data-id][hidden] { display: none !important; }
+/* A chart fills what its panel leaves it, in a panel given a height and in one stretched by a taller neighbour;
+   charts.js draws it again at that size. Below a smallest size the panel scrolls. Tables and lists use the height too. */
+.lay-on .box-b:has(> .dk-chart) { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.lay-on .box-b > .dk-chart { flex: 1 1 0; min-height: var(--dk-h, 240px); overflow: hidden; }
+.lay-on .lay-h .box-b > .dk-chart { min-height: 150px; }
+.lay-on .box-b > .dk-chart ~ * { flex: none; }
+.lay-on [data-id].lay-h .box-b.dk-scroll { max-height: none; flex: 1 1 0; min-height: 80px; }
 @media (max-width: 1199px) { .lay-on [data-id] { grid-column: span 6 !important; } .lay-on [data-id].lay-wide { grid-column: 1 / -1 !important; } }
 @media (max-width: 760px) { body:not(:has(.dash)) header .edit { display: none; } }
 body.editing .lay-on { user-select: none; -webkit-user-select: none; }
