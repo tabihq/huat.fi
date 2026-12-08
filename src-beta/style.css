@@ -458,6 +458,8 @@ button.dk-go:disabled, button.dk-go.dk-buy:disabled, button.dk-go.dk-sell:disabl
 .dk-msg.dk-bad { color: var(--down); } .dk-msg.dk-warn { color: var(--accent); } .dk-msg.dk-good { color: var(--up); }
 
 /* Order book: three columns of numbers with a depth bar behind each row */
+.box-h .tr-side { margin: 0 0 0 auto; gap: 2px; flex-wrap: nowrap; }
+.box-h .tr-side button { min-height: 0; padding: 0 6px; font: 600 10px/16px var(--ui); letter-spacing: .4px; text-transform: uppercase; }
 .dk-book { padding: 4px; font: 500 11px/14px var(--mono); font-variant-numeric: tabular-nums; }
 .dk-book-h, .dk-lv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; padding: 2px 4px; }
 .dk-book-h { margin-bottom: 2px; padding-bottom: 4px; color: var(--dim); border-bottom: 1px solid var(--line); text-transform: uppercase; }
@@ -598,6 +600,9 @@ a.dk-tk:hover { text-decoration: underline; }
 .lay-on .box-b > .dk-chart { flex: 1 1 0; min-height: var(--dk-h, 240px); overflow: hidden; }
 .lay-on .lay-h .box-b > .dk-chart { min-height: 150px; }
 .lay-on .box-b > .dk-chart ~ * { flex: none; }
+.lay-on .box-b:has(> .dk-book) { flex: 1 1 0; min-height: 420px; overflow: auto; }
+.lay-on .lay-h .box-b:has(> .dk-book) { min-height: 120px; }
+.lay-on [data-id]:not(.lay-h) .box-b.dk-scroll { flex: 1 1 auto; }
 .lay-on [data-id].lay-h .box-b.dk-scroll { max-height: none; flex: 1 1 0; min-height: 80px; }
 @media (max-width: 1199px) { .lay-on [data-id] { grid-column: span 6 !important; } .lay-on [data-id].lay-wide { grid-column: 1 / -1 !important; } }
 @media (max-width: 760px) { body:not(:has(.dash)) header .edit { display: none; } }

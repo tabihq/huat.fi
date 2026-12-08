@@ -107,32 +107,72 @@
   }
 
   // ---------------------------------------------------------------- order book and trades
-  function buildBook() {
-    var box = $('tr-book');
+  // The book shows both sides, or only the bids or only the asks (kept in this browser). In a panel whose size the
+  // visitor set it shows as many price levels as fit, and asks the market for a deeper book only when it needs one.
+  var DEPTHS = [10, 25, 100], SIDES = { both: 1, bids: 1, asks: 1 };
+  function bookSide() { var v = pref('book'); return SIDES[v] ? v : 'both'; }
+  function bookRoom() {   // price levels to show on each side that is shown
+    var box = $('tr-book'), both = bookSide() === 'both';
+    if (!box.closest('.lay-on')) return both ? 10 : 20;
+    var one = s.bookRows && (s.bookRows.asks[0] || s.bookRows.bids[0]), rowH = (one && one.offsetHeight) || 18;
+    var fixed = 14 + (s.spreadRow ? s.spreadRow.offsetHeight : 22) + (box.firstChild && box.firstChild.offsetHeight ? box.firstChild.offsetHeight : 22);
+    var n = Math.floor((box.parentNode.clientHeight - fixed) / rowH);
+    return Math.max(3, Math.min(100, both ? Math.floor(n / 2) : n));
+  }
+  function watchBookAt(depth) {
+    if (s.bookStop) s.bookStop();
+    var mine = s.sym;
+    s.bookDepth = depth;
+    s.bookStop = M.watchBook(mine, depth, function (b) { if (s.sym === mine) drawBook(b); });
+  }
+  function drawSide() {
+    var side = bookSide();
+    Array.prototype.forEach.call($('tr-book-side').querySelectorAll('button[data-side]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-side') === side)); });
+  }
+  function buildBook(n) {
+    var box = $('tr-book'), side = bookSide();
     box.textContent = '';
     box.appendChild(el('div', { class: 'dk-book-h' }, el('span', { text: 'Price' }), el('span', { text: 'Size' }), el('span', { text: 'Total' })));
     s.bookRows = { asks: [], bids: [] };
-    function row(side) {
-      var r = el('button', { type: 'button', class: 'dk-lv dk-' + side, title: 'Use this price as the limit', on: { click: function () { if (r.dataset.price) usePrice(parseFloat(r.dataset.price)); } } },
+    s.bookN = n; s.bookShown = side;
+    function row(kind) {
+      var r = el('button', { type: 'button', class: 'dk-lv dk-' + kind, title: 'Use this price as the limit', on: { click: function () { if (r.dataset.price) usePrice(parseFloat(r.dataset.price)); } } },
         el('span'), el('span'), el('span'));
       return r;
     }
     var k;
-    for (k = 0; k < 10; k++) { var a = row('ask'); s.bookRows.asks.unshift(a); }
+    if (side !== 'bids') for (k = 0; k < n; k++) { var a = row('ask'); s.bookRows.asks.unshift(a); }
     s.bookRows.asks.slice().reverse().forEach(function (r) { box.appendChild(r); });      // highest ask on top, lowest next to the spread
     s.spreadRow = el('div', { class: 'dk-spread' }, el('span', { text: 'Spread' }), el('span', { text: '–' }));
     box.appendChild(s.spreadRow);
-    for (k = 0; k < 10; k++) { var b = row('bid'); s.bookRows.bids.push(b); box.appendChild(b); }
+    if (side !== 'asks') for (k = 0; k < n; k++) { var b = row('bid'); s.bookRows.bids.push(b); box.appendChild(b); }
     s.bookNote = el('p', { class: 'dk-empty', hidden: true });
     box.appendChild(s.bookNote);
   }
+  var bookTimer = 0;
+  function bookAgain() {   // the panel changed size, or the side was switched
+    clearTimeout(bookTimer);
+    bookTimer = setTimeout(function () { if (s.lastBook && s.lastBook.sym === s.sym) drawBook(s.lastBook); }, 120);
+  }
+  $('tr-book-side').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-side]');
+    if (!b) return;
+    pref('book', b.getAttribute('data-side')); drawSide();
+    if (s.lastBook) drawBook(s.lastBook);
+  });
+  window.addEventListener('resize', bookAgain);
+  drawSide();
   function drawBook(b) {
-    if (!s.bookRows) buildBook();
+    s.lastBook = b;
+    var n = bookRoom();
+    if (!s.bookRows || n !== s.bookN || s.bookShown !== bookSide()) buildBook(n);
+    var need = DEPTHS.filter(function (d) { return d >= n; })[0] || 100;
+    if (need !== s.bookDepth && s.bookStop) watchBookAt(need);
     var max = 0, sums = { asks: [], bids: [] };
     ['asks', 'bids'].forEach(function (side) {
       var sum = 0;
-      b[side].slice(0, 10).forEach(function (lv) { sum += lv.size; sums[side].push(sum); });
-      if (sum > max) max = sum;
+      b[side].slice(0, n).forEach(function (lv) { sum += lv.size; sums[side].push(sum); });
+      if (sum > max && s.bookRows[side].length) max = sum;
     });
     ['asks', 'bids'].forEach(function (side) {
       s.bookRows[side].forEach(function (r, k) {
@@ -346,8 +386,10 @@
     if (s.chart) { s.chart.destroy(); s.chart = null; $('tr-chart').appendChild(el('p', { class: 'dk-loading', text: 'Loading prices.' })); }
     watchQuotes();
     var mine = inst.sym;
-    s.stops.push(M.watchBook(mine, 10, function (b) { if (s.sym === mine) drawBook(b); }));
-    s.stops.push(M.watchTrades(mine, function (list) { if (s.sym !== mine) return; s.tape = list.concat(s.tape).slice(0, 30); drawTape(); }));
+    s.lastBook = null;
+    watchBookAt(10);
+    s.stops.push(function () { if (s.bookStop) { s.bookStop(); s.bookStop = null; } });
+    s.stops.push(M.watchTrades(mine, function (list) { if (s.sym !== mine) return; s.tape = list.concat(s.tape).slice(0, 100); drawTape(); }));
     var first = M.quote(mine).then(function (q) { if (s.sym === mine) onQuote(q); }, function () { /* the watch keeps trying */ });
     return Promise.all([first, loadCandles()]);
   }

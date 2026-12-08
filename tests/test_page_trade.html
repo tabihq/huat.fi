@@ -88,6 +88,16 @@ test('the address prefills the ticket, and another instrument can be picked', as
   Pages.press(w, '#tr-sizes', '5M'); await wait(300);
   t.ok(d.querySelector('#tr-chart svg'), 'another candle size draws');
   t.eq(d.querySelectorAll('#tr-rules li').length, w.HuatPaper.RULES.text.length, 'the rules are on the page');
+  function levels(kind) { return Array.prototype.filter.call(d.querySelectorAll('#tr-book .dk-lv.dk-' + kind), function (x) { return !x.hidden; }).length; }
+  await Pages.wait(1500);
+  t.eq([levels('ask'), levels('bid')], [10, 10], 'the book shows ten levels a side on the designed page');
+  d.querySelector('#tr-book-side [data-side="bids"]').click(); await Pages.wait(100);
+  t.eq([levels('ask'), levels('bid'), /Spread/.test(d.querySelector('#tr-book .dk-spread').textContent), localStorage.getItem('huat.beta.trade.book')], [0, 20, true, 'bids'], 'buy only: the bids take the whole height, the spread stays, the choice is kept');
+  d.querySelector('#tr-book-side [data-side="asks"]').click(); await Pages.wait(100);
+  t.eq([levels('ask'), levels('bid')], [20, 0], 'sell only');
+  d.querySelector('#tr-book-side [data-side="both"]').click(); await Pages.wait(100);
+  t.eq([levels('ask'), levels('bid')], [10, 10], 'and both again');
+  localStorage.removeItem('huat.beta.trade.book');
   t.eq(Pages.errors, [], 'no script errors on the page');
 });
 </script>
