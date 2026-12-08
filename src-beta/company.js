@@ -85,7 +85,8 @@
         credit: /^https:\/\/www\.sec\.gov\//.test(String(doc.filingsUrl)) ? { text: 'SEC filings', href: doc.filingsUrl, title: 'The company\u2019s filings at the SEC, where these figures come from' } : null,
         title: 'Key figures of ' + doc.name + ' for its latest fiscal year, as it reported them to the SEC.'
       },
-      cells: cells(doc, p, b)
+      cells: cells(doc, p, b),
+      go: { text: 'Research', href: 'research?s=' + encodeURIComponent(t) + (mock ? '&mock=1' : ''), title: 'Open ' + t + ' on the Research page: these figures over the years, the statements and charts' }
     });
   }
 

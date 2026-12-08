@@ -84,6 +84,11 @@
     msg.hidden = !m.message;
     msg.textContent = m.message || '';
     fill(cards, m.message ? [] : [head(m.head)].concat(m.cells.map(cell), m.moves ? [periods(m.moves)] : []));
+    var go = $('cf-go'), to = !m.message && m.go ? safe(m.go.href) : '';   // m.go: { text, href, title }, a button that ends the row
+    if (go) {
+      go.hidden = !to;
+      if (to) { go.setAttribute('href', to); go.textContent = m.go.text; go.title = m.go.title || ''; }
+    }
     fit();
   }
   function hide(who) {

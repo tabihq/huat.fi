@@ -92,6 +92,22 @@ test('other names: a coin, a bank, a foreign filer, a fund', async function (t) 
   await submit('nasdaq:tsla');
   t.eq([id('cf-cards').hidden, id('cf-tag').textContent, id('cf-k-rev').querySelector('.v').textContent !== '\u2014'], [false, 'TSLA', true], 'and pressing Show again loads it');
   t.eq(Pages.errors, [], 'no script errors on the page');
+  // the button that ends the row
+  var bw = await Pages.open('/_dev/chart?mock=1&t=NASDAQ:NVDA'), bd = bw.document, bPause = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, bN;
+  var bId = function (x) { return bd.getElementById(x); }, bShown = function () { return bId('cf-go') && !bId('cf-go').hidden; };
+  for (bN = 0; bN < 60 && !bShown(); bN++) await bPause(100);
+  var bGo = bId('cf-go'), bRow = bd.querySelectorAll('#cf-cards .card'), bMain = bd.querySelector('main');
+  var bCut = function () { return Array.prototype.filter.call(bd.querySelectorAll('#cf-cards .k, #cf-cards .v, #cf-cards .s'), function (e) { return e.scrollWidth > e.clientWidth; }).map(function (e) { return e.textContent; }); };
+  t.eq([bGo.hidden, bGo.textContent, bGo.getAttribute('href'), bGo.offsetHeight, Math.abs(bGo.getBoundingClientRect().top - bRow[0].getBoundingClientRect().top) < 1, bGo.getBoundingClientRect().left >= bRow[bRow.length - 1].getBoundingClientRect().right],
+    [false, 'Research', 'research?s=NVDA&mock=1', 50, true, true], 'a Research button ends the row: as tall as a cell, level with the first, to the right of the last');
+  bw.frameElement.style.width = '1920px'; bw.dispatchEvent(new bw.Event('resize')); await bPause(300);
+  t.eq([Array.prototype.every.call(bRow, function (c) { return c.offsetTop === bRow[0].offsetTop; }), bMain.style.getPropertyValue('--cf-h'), bCut(), bGo.getBoundingClientRect().right <= bd.querySelector('.ch-top').getBoundingClientRect().right + 1],
+    [true, '0px', [], true], 'on a wide screen the cells and the button fit in one bRow beside the boxes, with no text cut');
+  bw.frameElement.style.width = '1400px'; bw.dispatchEvent(new bw.Event('resize')); await bPause(300);
+  bw.HuatTapeShow('COINBASE:BTCUSD'); for (bN = 0; bN < 40 && bId('cf').getAttribute('data-kind') !== 'coin'; bN++) await bPause(100);
+  t.eq([bId('cf').getAttribute('data-kind'), bGo.hidden], ['coin', true], 'a coin has no Research page, so it gets no button');
+  bw.HuatTapeShow('NASDAQ:MSFT'); for (bN = 0; bN < 60 && !(bShown() && /MSFT/.test(bGo.getAttribute('href'))); bN++) await bPause(100);
+  t.eq([bGo.hidden, bGo.getAttribute('href')], [false, 'research?s=MSFT&mock=1'], 'the button follows the company on show');
 });
 </script>
 </html>
