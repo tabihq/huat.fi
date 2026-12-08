@@ -18,10 +18,12 @@
     </dl>
     <div class="dk-tools">
       <div id="tr-pick"></div>
+      <button type="button" class="ghost" id="tr-star" aria-pressed="false" title="Keep this name on your watchlist, in this browser only">Watch</button>
       <a class="dk-link" id="tr-research" href="research" hidden>Company figures</a>
       <span class="tag" id="tr-src"></span>
     </div>
   </section>
+  <p class="dk-full tr-watch" id="tr-watch" hidden></p>
 
   <div class="dk-col dk-s6">
     <section class="box dk-p3" aria-label="Price chart" data-id="chart" data-w="6" data-o="1">
@@ -96,6 +98,10 @@
 </div>
 
 <style>
+.tr-watch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; color: var(--dim); font: 500 11px/14px var(--mono); text-transform: uppercase; }
+.tr-watch button { min-height: 24px; padding: 2px 8px; }
+.tr-watch button[aria-current="true"], #tr-star[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.tr-watch[hidden] { display: none; }
 .tr-top { margin: 0 0 var(--gap); }
 #tr-blotter table { width: 100%; }
 #tr-book .dk-lv { width: 100%; }

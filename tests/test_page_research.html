@@ -53,7 +53,7 @@ test('the arithmetic', async function (t) {
 test('a large company, the views and the waterfall', async function (t) {
   var doc = await file('NVDA'), last = doc.annual[doc.annual.length - 1], F = w.HuatUI.fmt;
   t.eq([txt('rs-sym'), txt('rs-unit'), txt('rs-src')], ['NVDA', 'USD, in billions', 'Simulated prices'], 'ready for NVDA');
-  t.eq(d.querySelector('#rs-k-rev .v').textContent, F.num(last.rev / 1e9, 1), 'the latest revenue is the file\'s figure');
+  t.eq(d.querySelector('#rs-k-rev .v').textContent, '$' + F.num(last.rev / 1e9, 1) + 'B', 'the latest revenue is the file\'s figure, with its unit');
   t.ok(txt('rs-latest').indexOf(last.label) === 0 && /SEC filings, as reported/.test(txt('rs-source')), 'period and source are named');
   t.eq($('rs-source').querySelector('a').getAttribute('href'), doc.filingsUrl, 'link to the filings');
   t.eq(Number($('rs-c-wf').dataset.sum), last.ni, 'the waterfall ends on net income exactly');
@@ -62,14 +62,21 @@ test('a large company, the views and the waterfall', async function (t) {
   t.ok(/^\$[\d.]+[MBT]$/.test(txt('rs-cap')) && /^[\d,.]+$/.test(txt('rs-pe')), 'market value and price to earnings for a US dollar company');
   t.eq([$('rs-trade').getAttribute('href'), $('rs-chart').getAttribute('href')], ['trade?s=NVDA&mock=1', 'chart?t=NVDA'], 'the trade and chart buttons');
   t.eq(d.querySelectorAll('#rs-notes li').length, doc.notes.length, 'the notes of the file are shown');
+  var banner = d.querySelector('#rs .dk-banner').getBoundingClientRect(), tools = d.querySelector('#rs .dk-tools').getBoundingClientRect();
+  t.ok(banner.height < 70 && tools.height < 44, 'the header is one row at 1400 wide: ' + Math.round(banner.height) + ' px tall');
+  t.ok(/^\$/.test(d.querySelector('#rs-cash td').textContent) && /\$[\d.]+B/.test($('rs-c-rev').textContent) && /\$[\d.]+B/.test($('rs-c-wf').textContent), 'tables, bars and the waterfall carry the unit');
+  $('rs-watch').click();
+  t.eq([$('rs-watch').getAttribute('aria-pressed'), w.HuatUI.watchlist.list(), /Watching/.test($('rs-watch').textContent)], ['true', ['NVDA'], true], 'the watch button puts the company on the watchlist');
+  $('rs-watch').click();
+  t.eq([$('rs-watch').getAttribute('aria-pressed'), w.HuatUI.watchlist.list()], ['false', []], 'and takes it off again');
   Pages.press(w, '#rs-view', 'Quarterly');
   var q = doc.quarterly[doc.quarterly.length - 1];
   t.ok(txt('rs-latest').indexOf(q.label) === 0 && d.querySelector('#rs-cash thead').textContent.indexOf(q.label) >= 0, 'quarterly view shows quarters');
-  t.eq(d.querySelector('#rs-k-rev .v').textContent, F.num(q.rev / 1e9, q.rev >= 1e11 ? 1 : q.rev >= 1e10 ? 1 : 2), 'and the latest quarter\'s revenue');
+  t.eq(d.querySelector('#rs-k-rev .v').textContent, '$' + F.num(q.rev / 1e9, q.rev >= 1e11 ? 1 : q.rev >= 1e10 ? 1 : 2) + 'B', 'and the latest quarter\'s revenue');
   t.ok(/\*/.test(d.querySelector('#rs-cash thead').textContent), 'a worked-out quarter is marked');
-  Pages.press(w, '#rs-view', 'Last 12');
+  Pages.press(w, '#rs-view', '12 months');
   var sum = doc.quarterly.slice(-4).reduce(function (a, x) { return a + x.rev; }, 0);
-  t.eq(d.querySelector('#rs-k-rev .v').textContent, F.num(sum / 1e9, 1), 'last 12 months adds up four quarters');
+  t.eq(d.querySelector('#rs-k-rev .v').textContent, '$' + F.num(sum / 1e9, 1) + 'B', 'last 12 months adds up four quarters');
   t.ok(/^12m to/.test(txt('rs-latest')), 'and says so');
   Pages.press(w, '#rs-view', 'Annual');
 });
@@ -81,7 +88,7 @@ test('a bank, a foreign filer, a fund, a coin and a wrong address', async functi
   t.ok(!/NaN|Infinity|undefined|null/.test(txt('rs-body')), 'no broken numbers anywhere');
   t.ok(Number($('rs-c-wf').dataset.sum) === (await file('JPM')).annual.slice(-1)[0].ni, 'the short bridge still adds up');
   await open('&s=ASML');
-  t.eq([txt('rs-unit'), txt('rs-cap'), txt('rs-pe')], ['EUR, in billions', '—', '—'], 'a foreign filer: its own currency, no market value');
+  t.eq([txt('rs-unit'), txt('rs-cap'), txt('rs-pe')], ['EUR, in billions', '—', '—'], 'a foreign filer: its own currency, no market value'); t.ok(/^EUR [\d.]+B$/.test(d.querySelector('#rs-k-rev .v').textContent), 'amounts carry the currency code');
   t.ok(/Figures are in EUR/.test(txt('rs-source')) && /EUR/.test($('rs-cap').title), 'and a sentence that says why');
   var ltm = null;
   Array.prototype.forEach.call(d.querySelectorAll('#rs-view button'), function (b) { if (/12 months/.test(b.textContent)) ltm = b; });

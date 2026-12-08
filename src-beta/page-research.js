@@ -87,7 +87,7 @@
   // Billions, millions or thousands, from the size of the revenue.
   function unitFor(amount) {
     var a = Math.abs(num(amount) ? amount : 0);
-    return a >= 1e10 ? { div: 1e9, word: 'billions' } : a >= 1e7 ? { div: 1e6, word: 'millions' } : { div: 1e3, word: 'thousands' };
+    return a >= 1e10 ? { div: 1e9, word: 'billions', letter: 'B' } : a >= 1e7 ? { div: 1e6, word: 'millions', letter: 'M' } : { div: 1e3, word: 'thousands', letter: 'K' };
   }
   window.__researchMath = { ratio: ratio, margin: margin, growth: growth, diff: diff, roe: roe, debtToEquity: debtToEquity, dupont: dupont, bridge: bridge, ttm: ttm, ttmAll: ttmAll, quarterEps: quarterEps, unitFor: unitFor };
 
@@ -144,8 +144,10 @@
 
   function amount(v) {
     if (!num(v)) return F.dash;
-    var x = v / s.unit.div, a = Math.abs(x);
-    return F.num(x, a >= 100 ? (s.unit.div === 1e9 ? 1 : 0) : a >= 10 ? 1 : 2);
+    if (v === 0) return '0';
+    var a = Math.abs(v) / s.unit.div, cur = s.doc ? s.doc.currency : 'USD';       // $28.4B, or EUR 28.4B for another currency
+    var body = F.num(a, a >= 100 ? (s.unit.div === 1e9 ? 1 : 0) : a >= 10 ? 1 : 2) + s.unit.letter;
+    return (v < 0 ? '-' : '') + (cur === 'USD' ? '$' + body : cur + ' ' + body);
   }
   function pctText(v, dp) { return num(v) ? F.num(v, dp === undefined ? 1 : dp) + '%' : F.dash; }
   function pts(v) { return num(v) ? F.signed(v, 1) + ' pts' : ''; }
@@ -256,6 +258,11 @@
       var all = ttmAll(d), t = all[all.length - 1];
       if (t && num(t.eps) && t.eps > 0) pe = F.num(last / t.eps, 1);
     }
+    var off = last === null || (q && q.tradable === false), trade = $('rs-trade');
+    trade.classList.toggle('rs-off', !!off);
+    trade.title = off ? 'There is no price for ' + s.sym + ' right now, so an order could not fill.' : '';
+    setText(trade, off ? 'Trade ' + s.sym + ' (no price now)' : 'Trade ' + s.sym);
+    $('rs-src').hidden = last === null && s.priced === false;      // "live" would be wrong for a name that has no price
     setText($('rs-cap'), cap); $('rs-cap').title = cap === F.dash ? capWhy : '';
     setText($('rs-pe'), pe); $('rs-pe').title = pe === F.dash ? peWhy : '';
   }
@@ -280,16 +287,22 @@
     var t = $('rs-trade');
     t.href = 'trade?s=' + encodeURIComponent(s.sym) + mockQ(false);
     setText(t, 'Trade ' + s.sym);
+    drawWatch();
     $('rs-chart').href = 'chart?t=' + encodeURIComponent(s.sym);
     $('rs-chart').title = 'Price chart of ' + s.sym + ' (TradingView)';
     document.title = s.sym + ' research · ' + document.title.replace(/^.* research · /, '');
   }
+  function drawWatch() {
+    var b = $('rs-watch'), on = U.watchlist.has(s.sym);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    setText(b, on ? '\u2605 Watching' : '\u2606 Watch');
+  }
   function watch() {
     if (s.stop) s.stop();
-    s.quote = null;
+    s.quote = null; s.priced = null;
     var sym = s.sym;
     s.stop = M.watch([sym], function (q) { if (q && q.sym === sym && sym === s.sym) { s.quote = q; drawPrice(); } });
-    M.quote(sym).then(function (q) { if (sym === s.sym) { s.quote = q; drawPrice(); } }).catch(function () { if (sym === s.sym) drawPrice(); });
+    M.quote(sym).then(function (q) { if (sym === s.sym) { s.quote = q; s.priced = !!q && num(q.last); drawPrice(); } }).catch(function () { if (sym === s.sym) { s.priced = false; drawPrice(); } });
   }
   function ttmState() {
     var ok = !!s.doc && ttmAll(s.doc).length > 0, b = null;
@@ -349,8 +362,10 @@
 
   function start() {
     U.sourceTag($('rs-src'));
+    $('rs-watch').addEventListener('click', function () { if (s.sym) U.watchlist.toggle(s.sym); });
+    U.watchlist.on(drawWatch);
     picker = U.picker($('rs-pick'), { placeholder: 'Find a company', label: 'Company', onPick: function (i) { show(i.sym, true); } });
-    viewTabs = U.tabs($('rs-view'), [{ id: 'annual', label: 'Annual' }, { id: 'quarterly', label: 'Quarterly' }, { id: 'ttm', label: 'Last 12 months' }], { value: 'annual', label: 'Periods', onChange: function (id) {
+    viewTabs = U.tabs($('rs-view'), [{ id: 'annual', label: 'Annual' }, { id: 'quarterly', label: 'Quarterly' }, { id: 'ttm', label: '12 months' }], { value: 'annual', label: 'Periods', onChange: function (id) {
       if (id === 'ttm' && !(s.doc && ttmAll(s.doc).length)) { viewTabs.set(s.view); return; }
       s.view = id;
       if (s.doc) draw();

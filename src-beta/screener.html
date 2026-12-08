@@ -16,6 +16,7 @@
       <label>Net margin<select id="sc-nm"></select></label>
       <label>Return on equity<select id="sc-roe"></select></label>
       <label>Debt to equity<select id="sc-de"></select></label>
+      <label class="sc-check"><input type="checkbox" id="sc-watch"> My watchlist only</label>
       <label class="sc-check"><input type="checkbox" id="sc-traded"> Tradable on the paper desk only</label>
       <label class="sc-check"><input type="checkbox" id="sc-first" checked> Tradable names first</label>
     </form>
@@ -121,6 +122,9 @@
 #sc-table .sc-name b { display: block; font-weight: 600; }
 #sc-table .sc-name span { color: var(--dim); font-size: 11px; }
 #sc-table .sc-tag { margin-left: 6px; }
+#sc-table .sc-star { all: unset; cursor: pointer; margin-right: 6px; color: var(--dim); font-size: 14px; line-height: 1; }
+#sc-table .sc-star[aria-pressed="true"] { color: var(--accent); }
+#sc-table .sc-star:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #sc-table .sc-links { white-space: nowrap; }
 #sc-table .sc-act { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--rad); background: var(--high); color: var(--text); font: 600 10px/14px var(--ui); letter-spacing: .4px; text-transform: uppercase; text-decoration: none; }
 #sc-table .sc-act:hover { border-color: var(--accent); }

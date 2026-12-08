@@ -311,6 +311,17 @@
     if (s.stopQuotes) s.stopQuotes();
     s.stopQuotes = M.watch(syms, onQuote);
   }
+  // The watchlist: a star for the instrument on screen, and the watched names that can be traded as a row of buttons.
+  function drawWatch() {
+    var now = picker ? picker.value() : '', star = $('tr-star'), row = $('tr-watch'), on = U.watchlist.has(now);
+    star.setAttribute('aria-pressed', on ? 'true' : 'false');
+    star.textContent = on ? '\u2605 Watching' : '\u2606 Watch';
+    var names = U.watchlist.list().filter(function (x) { return !!M.find(x); }).slice(0, 16);
+    row.hidden = !names.length;
+    row.replaceChildren.apply(row, ['Watchlist'].concat(names.map(function (x) {
+      return U.el('button', { type: 'button', class: 'ghost', 'data-sym': x, 'aria-current': x === now ? 'true' : null }, x);
+    })));
+  }
   function show(sym, byVisitor) {
     var inst = M.find(sym);
     if (!inst) return false;
@@ -319,6 +330,7 @@
     s.stops = [];
     s.sym = inst.sym; s.inst = inst; s.candles = []; s.tape = []; s.lastShown = 0; s.chartError = '';
     picker.set(inst.sym);
+    drawWatch();
     pref('sym', inst.sym);
     try {
       var url = new URL(location.href);
@@ -344,6 +356,9 @@
   function start() {
     P.RULES.text.forEach(function (t) { $('tr-rules').appendChild(el('li', { text: t })); });
     U.sourceTag($('tr-src'));
+    $('tr-star').addEventListener('click', function () { var now = picker.value(); if (now) U.watchlist.toggle(now); });
+    $('tr-watch').addEventListener('click', function (e) { var b = e.target.closest('button[data-sym]'); if (b) show(b.getAttribute('data-sym'), true); });
+    U.watchlist.on(drawWatch);
     picker = U.picker($('tr-pick'), { placeholder: 'Find a stock, fund or coin', label: 'Instrument', onPick: function (i) { show(i.sym, true); } });
     typeTabs = U.tabs($('tr-type'), [{ id: 'market', label: 'Market' }, { id: 'limit', label: 'Limit' }, { id: 'stop', label: 'Stop' }], { value: s.type, label: 'Order type', onChange: function (id) {
       s.type = id;

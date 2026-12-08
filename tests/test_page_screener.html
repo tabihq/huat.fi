@@ -76,6 +76,16 @@ test('filters, links and the TradingView tab', async function (t) {
   t.ok(rows().every(function (r) { return r.className === 'sc-traded'; }) && /only the names tradable/.test(txt('sc-preset-note')), 'deep value lists tradable names only and says so');
   $('sc-reset').click(); await wait(50);
   t.eq([txt('sc-showing'), txt('sc-preset-note')], [all, ''], 'reset clears a preset');
+  rows()[0].querySelector('.sc-star').click(); rows()[2].querySelector('.sc-star').click(); await wait(50);
+  var marked = [rows()[0].dataset.sym, rows()[2].dataset.sym];
+  t.eq([w.HuatUI.watchlist.list().slice().sort(), rows()[0].querySelector('.sc-star').getAttribute('aria-pressed'), w.location.pathname], [marked.slice().sort(), 'true', '/_dev/screener'], 'a star puts a company on the watchlist without opening it');
+  $('sc-watch').click(); await wait(50);
+  t.eq(rows().map(function (r) { return r.dataset.sym; }).sort(), marked.slice().sort(), 'the watchlist filter shows just those');
+  rows()[0].querySelector('.sc-star').click(); await wait(50);
+  t.eq(rows().length, 1, 'taking one off removes it from the filtered list');
+  rows()[0].querySelector('.sc-star').click(); await wait(50);
+  t.ok(/Your watchlist is empty/.test(txt('sc-table')), 'an empty watchlist says so');
+  $('sc-reset').click(); await wait(50);
   pick('sc-sector', $('sc-sector').options[1].value);
   t.ok(rows().every(function (r) { return r.querySelector('.sc-name span').textContent === $('sc-sector').value; }), 'the sector filter');
   Pages.press(w, '#sc-tabs', 'TradingView'); await wait(100);

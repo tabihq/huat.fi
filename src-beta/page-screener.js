@@ -100,10 +100,11 @@
   function researchUrl(r) { return 'research?s=' + encodeURIComponent(r.sym) + mockQ(false); }
 
   function apply() {
-    var q = $('sc-q').value.trim().toUpperCase(), sector = $('sc-sector').value, only = $('sc-traded').checked, first = $('sc-first').checked;
+    var q = $('sc-q').value.trim().toUpperCase(), sector = $('sc-sector').value, only = $('sc-traded').checked, first = $('sc-first').checked, mine = $('sc-watch').checked ? U.watchlist.list() : null;
     var tests = FILTERS.map(function (f) { var c = f[2][parseInt($(f[0]).value, 10)]; return c ? [f[1], c[0], c[1]] : null; }).filter(Boolean).concat(s.preset ? s.preset.tests : []);
     var out = s.rows.filter(function (r) {
       if (only && !r.traded) return false;
+      if (mine && mine.indexOf(r.sym) < 0) return false;
       if (sector && r.sector !== sector) return false;
       if (q && r.sym.indexOf(q) !== 0 && r.name.toUpperCase().indexOf(q) < 0) return false;
       return tests.every(function (t) { var v = rank(r, t[0]); return num(v) && (t[1] === null || v >= t[1]) && (t[2] === null || v <= t[2]); });
@@ -122,7 +123,7 @@
   }
 
   function draw() {
-    var from = s.page * PAGE, rows = s.shown.slice(from, from + PAGE);
+    var from = s.page * PAGE, rows = s.shown.slice(from, from + PAGE), watched = U.watchlist.list();
     var head = el('tr', null, COLS.map(function (c, i) {
       var on = s.sort === c[0];
       return el('th', { class: i < 2 ? 'l' : '', scope: 'col', title: c[2], 'aria-sort': on ? (s.dir > 0 ? 'ascending' : 'descending') : null },
@@ -130,7 +131,7 @@
     }), el('th', { class: 'l dk-stick-r', scope: 'col' }, el('span', { class: 'sr' }, 'Links')));
     var body = rows.map(function (r) {
       return el('tr', { 'data-sym': r.sym, class: r.traded ? 'sc-traded' : '' }, COLS.map(function (c, i) {
-        if (c[0] === 'sym') return el('th', { class: 'l', scope: 'row' }, r.file ? el('a', { class: 'dk-link', href: researchUrl(r) }, r.sym) : r.sym, r.traded ? el('span', { class: 'tag dk-quiet sc-tag', title: 'Can be traded with play money on the Trade page' }, 'Desk') : null);
+        if (c[0] === 'sym') return el('th', { class: 'l', scope: 'row' }, el('button', { type: 'button', class: 'sc-star', 'data-watch': r.sym, 'aria-pressed': watched.indexOf(r.sym) >= 0, 'aria-label': 'Watchlist: ' + r.sym, title: 'Add to or take off your watchlist' }, watched.indexOf(r.sym) >= 0 ? '\u2605' : '\u2606'), r.file ? el('a', { class: 'dk-link', href: researchUrl(r) }, r.sym) : r.sym, r.traded ? el('span', { class: 'tag dk-quiet sc-tag', title: 'Can be traded with play money on the Trade page' }, 'Desk') : null);
         if (c[0] === 'name') return el('td', { class: 'l sc-name' }, el('b', null, r.name), el('span', null, r.sector));
         var v = value(r, c[0]), text = cell(r, c);
         return el('td', { class: c[3] === 'growth' ? U.tone(v) : '', title: text === F.dash && i < 5 && !r.traded ? 'A price exists only for names tradable on the paper desk.' : null }, text);
@@ -139,7 +140,7 @@
         el('a', { class: 'sc-act', href: 'chart?t=' + encodeURIComponent(r.sym), title: 'Price chart of ' + r.sym }, 'Chart'),
         r.traded ? el('a', { class: 'sc-act sc-act-trade', href: 'trade?s=' + encodeURIComponent(r.sym) + mockQ(false), title: 'Trade ' + r.sym + ' with play money' }, 'Trade') : null));
     });
-    if (!rows.length) body = [el('tr', null, el('td', { class: 'dk-empty', colspan: COLS.length + 1 }, s.rows.length ? 'No company passes these filters.' : 'The list could not be loaded. Try again in a minute.'))];
+    if (!rows.length) body = [el('tr', null, el('td', { class: 'dk-empty', colspan: COLS.length + 1 }, s.rows.length ? ($('sc-watch').checked && !watched.length ? 'Your watchlist is empty. Mark a company with the star next to its ticker.' : 'No company passes these filters.') : 'The list could not be loaded. Try again in a minute.'))];
     $('sc-table').replaceChildren(el('table', { class: 'dk-table' }, el('thead', null, head), el('tbody', null, body)));
     setText($('sc-showing'), s.shown.length ? 'Showing ' + F.num(from + 1) + ' to ' + F.num(from + rows.length) + ' of ' + F.num(s.shown.length) : '');
     $('sc-prev').disabled = s.page === 0;
@@ -165,6 +166,7 @@
 
   function start() {
     U.sourceTag($('sc-src'));
+    U.watchlist.on(function () { if ($('sc-watch').checked) apply(); else draw(); });
     var view = new URLSearchParams(location.search).get('v') || '';
     view = /^[a-z]{1,12}$/.test(view) ? view : '';
     tabs = U.tabs($('sc-tabs'), [{ id: 'list', label: 'Equities' }, { id: 'tv', label: 'TradingView screener' }], { value: view ? 'tv' : 'list', label: 'Screener', onChange: function (id) { showTab(id, ''); } });
@@ -190,6 +192,8 @@
     $('sc-prev').addEventListener('click', function () { if (s.page > 0) { s.page--; draw(); } });
     $('sc-next').addEventListener('click', function () { if ((s.page + 1) * PAGE < s.shown.length) { s.page++; draw(); } });
     $('sc-table').addEventListener('click', function (e) {
+      var star = e.target.closest('[data-watch]');
+      if (star) { U.watchlist.toggle(star.getAttribute('data-watch')); return; }
       var sort = e.target.closest('[data-sort]');
       if (sort) {
         var key = sort.getAttribute('data-sort');

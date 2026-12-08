@@ -665,7 +665,34 @@
     };
   }
 
+  // The watchlist: tickers the visitor has marked, kept in this browser only and sent nowhere.
+  //   HuatUI.watchlist.list() -> ['NVDA', ...]   .has(sym)   .toggle(sym) -> true when it is now on the list   .on(fn) -> stop
+  var WATCH = 'huat.beta.watch.1', watchers = [], watchMemory = null;
+  function watchList() {
+    var a = watchMemory;
+    if (!a) { try { a = JSON.parse(localStorage.getItem(WATCH)); } catch (e) { a = null; } }
+    if (!Array.isArray(a)) return [];
+    return a.filter(function (x, i) { return typeof x === 'string' && TICKER.test(x) && a.indexOf(x) === i; }).slice(0, 200);
+  }
+  function watchTell() { watchers.slice().forEach(function (fn) { try { fn(watchList()); } catch (e) { report(e); } }); }
+  var watchlist = {
+    list: watchList,
+    has: function (sym) { return watchList().indexOf(String(sym)) >= 0; },
+    toggle: function (sym) {
+      sym = String(sym);
+      if (!TICKER.test(sym)) return false;
+      var a = watchList(), at = a.indexOf(sym);
+      if (at >= 0) a.splice(at, 1); else a.unshift(sym);
+      try { localStorage.setItem(WATCH, JSON.stringify(a)); watchMemory = null; } catch (e) { watchMemory = a; }   // without storage it lasts until the page closes
+      watchTell();
+      return at < 0;
+    },
+    on: function (fn) { watchers.push(fn); return function () { watchers = watchers.filter(function (x) { return x !== fn; }); }; }
+  };
+  window.addEventListener('storage', function (e) { if (e.key === WATCH) watchTell(); });
+
   window.HuatUI = Object.freeze({
+    watchlist: watchlist,
     el: el, fmt: fmt, tone: tone, picker: picker, tabs: tabs, sourceTag: sourceTag, toast: toast, confirm: ask,
     flash: flash, params: params
   });

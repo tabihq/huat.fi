@@ -2,16 +2,14 @@
   <section class="dk-banner dk-full" aria-label="Company">
     <div class="dk-id"><h1 class="dk-sym" id="rs-sym">&ndash;</h1><span class="tag dk-quiet" id="rs-cls"></span><p class="dk-name" id="rs-name"></p></div>
     <div class="dk-px"><div class="dk-last" id="rs-last">&ndash;</div><div class="dk-chg" id="rs-chg"></div></div>
-    <dl class="dk-stats">
-      <div><dt>Figures in</dt><dd id="rs-unit">&ndash;</dd></div>
-      <div><dt title="Shares outstanding from the latest filing times the token price. Approximate.">Market value, approx.</dt><dd id="rs-cap">&ndash;</dd></div>
-      <div><dt title="The token price divided by diluted earnings per share over the last four quarters. Approximate.">Price to earnings, approx.</dt><dd id="rs-pe">&ndash;</dd></div>
-      <div><dt>Latest period</dt><dd id="rs-latest">&ndash;</dd></div>
+    <dl class="dk-stats rs-stats">
+      <div><dt title="Market value, approximate: shares outstanding from the latest filing times the token price.">Mkt value</dt><dd id="rs-cap">&ndash;</dd></div>
+      <div><dt title="Price to earnings, approximate: the token price divided by diluted earnings per share over the last four quarters.">P/E</dt><dd id="rs-pe">&ndash;</dd></div>
     </dl>
-    <div class="dk-tools"><span id="rs-pick"></span><span id="rs-view"></span><a class="dk-go rs-trade rs-chart" id="rs-chart" href="chart">Chart</a><a class="dk-go dk-buy rs-trade" id="rs-trade" href="trade">Trade</a><span class="tag" id="rs-src"></span></div>
+    <div class="dk-tools"><span id="rs-pick"></span><span id="rs-view"></span><button type="button" class="ghost rs-watch" id="rs-watch" aria-pressed="false" title="Keep this company on your watchlist, in this browser only">Watch</button><a class="dk-go rs-trade rs-chart" id="rs-chart" href="chart">Chart</a><a class="dk-go dk-buy rs-trade" id="rs-trade" href="trade">Trade</a><span class="tag" id="rs-src"></span></div>
   </section>
 
-  <p class="note dk-full rs-line" id="rs-source"></p>
+  <p class="note dk-full rs-line">Figures in <span id="rs-unit">&ndash;</span>. Period shown: <span id="rs-latest">&ndash;</span>. <span id="rs-source"></span></p>
   <p class="dk-msg dk-full" id="rs-msg" role="status" hidden></p>
 
   <div class="dk-full" id="rs-body" hidden>
@@ -57,9 +55,23 @@
 
 <style>
 .rs-line { margin: 0; }
-#rs .dk-tools { flex-wrap: wrap; max-width: 100%; }
-#rs-view { display: inline-flex; flex-wrap: wrap; max-width: 100%; }
-.rs-trade { display: inline-block; width: auto; padding: 6px 14px; text-decoration: none; }
+/* The header stays on one row at desktop widths; under 1180 px it may wrap. */
+#rs .dk-banner { flex-wrap: nowrap; gap: 8px 12px; }
+#rs .dk-id { flex: 0 1 auto; min-width: 84px; max-width: 250px; }
+#rs .dk-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+#rs .dk-px { flex: none; }
+.rs-stats { flex: none; flex-wrap: nowrap; gap: 4px 12px; }
+.rs-stats div { display: flex; gap: 5px; }
+#rs .dk-tools { flex-wrap: nowrap; max-width: 100%; }
+#rs .dk-tools > .dk-pick { flex: 0 1 120px; width: 120px; min-width: 90px; }
+#rs-view { display: inline-flex; flex-wrap: nowrap; flex: none; }
+#rs-view button { padding-left: 7px; padding-right: 7px; white-space: nowrap; }
+#rs .dk-tools .tag, .rs-trade, .rs-watch { flex: none; white-space: nowrap; }
+.rs-watch { min-height: 30px; }
+.rs-watch[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.rs-off { opacity: .5; }
+@media (max-width: 1180px) { #rs .dk-banner, #rs .dk-tools, #rs-view { flex-wrap: wrap; } #rs .dk-id { max-width: 100%; } }
+.rs-trade { display: inline-block; width: auto; padding: 6px 10px; text-decoration: none; }
 .rs-chart { background: var(--high); border: 1px solid var(--line); color: var(--text); }
 .rs-chart:hover { border-color: var(--accent); }
 .rs-panels { margin-top: var(--gap); }
