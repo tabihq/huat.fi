@@ -2,7 +2,7 @@
 // strip. TradingView's logo, which links to TradingView, keeps its corner of the strip; the sentence the component
 // puts under the prices ("Ticker tape by TradingView") is not shown. That is the site owner's choice: to show it
 // again, take out SLIM below and give .tape in style.css its height back. The tape scrolls by itself and can be
-// dragged sideways.
+// dragged sideways. Every price has a slot of the same fixed width, so the tape looks the same on every page.
 //
 // A click on a price stays in this tab and depends on the name, not on the page: a company opens Research, anything
 // else (an index, VIX, gold, a currency, a coin) opens its price chart. That holds on the Chart page too: a company
@@ -20,6 +20,7 @@
     'OANDA:XAUUSD', 'OANDA:XAGUSD', 'TVC:USOIL', 'TVC:UKOIL', 'OANDA:NATGASUSD', 'OANDA:XCUUSD',
     'COINBASE:BTCUSD', 'COINBASE:ETHUSD', 'COINBASE:SOLUSD', 'COINBASE:XRPUSD'];
   var SHARES = { NASDAQ: 1, NYSE: 1, AMEX: 1, BATS: 1, CBOE: 1 }, COINS = { COINBASE: 1, KRAKEN: 1, BINANCE: 1, BITSTAMP: 1 };
+  var SLOT = 280;   // px: the width every price gets in the tape, on every page. The longest text in the list is about 240 px wide.
   function pageName(path) { var m = /([a-z-]+)(?:\.html)?\/?$/.exec(String(path)); return m ? m[1] : ''; }
   function parse(tv) {
     var m = /^([A-Z0-9_]{1,20}):([A-Z0-9.!_]{1,20})$/.exec(String(tv || '').toUpperCase());
@@ -46,7 +47,7 @@
     if (!d) return null;
     return d.here ? { query: (d.page === 'chart' ? '?t=' : '?s=') + encodeURIComponent(d.value) } : { go: address(d, false) };
   }
-  window.HuatTape = Object.freeze({ dest: dest, address: address, route: route, pageName: pageName, symbols: SYMBOLS.slice() });
+  window.HuatTape = Object.freeze({ dest: dest, address: address, route: route, pageName: pageName, symbols: SYMBOLS.slice(), slot: SLOT });
 
   var page = pageName(location.pathname), q, note = '';
   try { q = new URLSearchParams(location.search); } catch (e) { return; }
@@ -182,51 +183,31 @@
   tape.addEventListener('click', function (e) { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
   tape.addEventListener('dragstart', function (e) { e.preventDefault(); }, true);
 
-  // ---- even spacing. The tape gives every price a slot of the same width, sized for the longest text it could ever
-  // hold, with the text at the slot's left edge; short prices then leave a wide gap. This centres each price in its
-  // slot and narrows the slots to fit the longest price actually showing. (The slots must stay equal in width, that
-  // is how the tape works out its movement, so the gaps come out close to even rather than identical.)
-  var MARGIN = 30, slotNow = 0, slotMax = 0, seen = 0;   // MARGIN: room around the longest price (the slot's own 16 px of padding plus some air)
+  // ---- even spacing. The tape gives every price a slot of the same width, with the text at the slot's left edge,
+  // and picks that width itself. Here each price is centred in its slot and the slots get one fixed width (SLOT, at
+  // the top of this file): the same on every page and from the first moment, with room for the longest price in the
+  // list. It used to be worked out from the prices showing, a few seconds after the page had loaded, and then came
+  // out differently from one page to the next.
   function tidy() {
     var area = parts.get(tape);
     var belt = area && area.querySelector('tv-infinite-ticker'), items = area ? area.querySelectorAll('.ticker-item') : [];
-    if (!belt || !items.length || drag) return false;
-    var widest = 0, narrowest = Infinity, ready = 0;
+    if (!belt || !items.length || drag) return;
     items.forEach(function (item) {
-      var piece = item.querySelector('tv-ticker-chart-item'), inside = piece && parts.get(piece), row = inside && inside.querySelector('#info');
-      if (!row || !row.children.length) return;
-      if (!inside.querySelector('style[data-huat]')) {
-        var s = document.createElement('style');
-        s.setAttribute('data-huat', '');
-        s.textContent = '#info { justify-content: center; }';
-        inside.appendChild(s);
-      }
-      var left = Infinity, right = -Infinity;
-      for (var i = 0; i < row.children.length; i++) {
-        var b = row.children[i].getBoundingClientRect();
-        if (b.width) { left = Math.min(left, b.left); right = Math.max(right, b.right); }
-      }
-      // counted only once the whole text is there: the percent change arrives a moment after the price
-      var price = row.querySelector('tv-price-with-change'), shown = price && parts.get(price);
-      if (shown && shown.textContent.indexOf('%') > -1 && right - left > 60) {
-        widest = Math.max(widest, right - left); narrowest = Math.min(narrowest, right - left); ready++;
-      }
+      var piece = item.querySelector('tv-ticker-chart-item'), inside = piece && parts.get(piece);
+      if (!inside || !inside.querySelector('#info') || inside.querySelector('style[data-huat]')) return;
+      var s = document.createElement('style');
+      s.setAttribute('data-huat', '');
+      s.textContent = '#info { justify-content: center; }';
+      inside.appendChild(s);
     });
-    if (ready < items.length) return false;   // some prices have not arrived yet
-    if (widest - narrowest < 1) return false;   // all the same width: still the grey placeholders shown while loading
-    if (Math.abs(widest - seen) > 1) { seen = widest; return false; }   // still settling: act only on two readings that agree
-    if (!slotMax) slotMax = parseInt(belt.getAttribute('dimension'), 10) || 320;   // the tape's own slot width: never go wider
-    var slot = Math.max(180, Math.min(slotMax, Math.ceil(widest) + MARGIN));
-    if (belt.getAttribute('dimension') !== String(slotNow) || Math.abs(slot - slotNow) > 6) {   // first time, the tape reset it, or the prices grew or shrank
-      if (Math.abs(slot - slotNow) > 6) slotNow = slot;
-      belt.setAttribute('dimension', slotNow);
-      belt.style.setProperty('--td', slotNow + 'px');
+    if (belt.getAttribute('dimension') !== String(SLOT)) {   // the first time, and whenever the tape has put its own width back
+      belt.setAttribute('dimension', SLOT);
+      belt.style.setProperty('--td', SLOT + 'px');
     }
-    return true;
   }
   if (live) {
-    // often while the page loads (prices and fonts arrive in steps), then now and then in case a price gains a digit
-    var tries = 0, early = setInterval(function () { keepSlim(); tidy(); if (++tries > 120) clearInterval(early); }, 500);
-    setInterval(function () { keepSlim(); tidy(); }, 10000);
+    // very often while the page loads, so the tape is hardly seen at another width, then now and then to keep it so
+    var tries = 0, early = setInterval(function () { keepSlim(); tidy(); if (++tries > 300) clearInterval(early); }, 100);
+    setInterval(function () { keepSlim(); tidy(); }, 5000);
   }
 })();
