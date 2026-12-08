@@ -6,10 +6,56 @@
 // Until the visitor changes something the page keeps its own designed layout. After a change (and while editing) the
 // panels are laid out as one grid of twelve columns: each tile takes its width, tiles follow one another in order,
 // and a tile is as tall as its content unless a height was set. On a phone the page's own stacked layout always stays.
+// Changing a width moves the edge between a panel and its neighbour: the row stays full and nothing drops a row.
+// Widths inside one row of panels, shared by the desk pages and the Markets page.
+// A row is the panels that stand side by side. A panel that grows takes width from its neighbours in the row (first
+// the free space, then the ones to its right, then the ones to its left) down to a smallest width, and a panel that
+// shrinks hands the width to the neighbour, so a row stays full and no panel drops to another row by itself.
+window.HuatRows = (function () {
+  'use strict';
+  // ids: the row in order. w: width of each. Returns the new widths of the row; null if the panels cannot fit.
+  function fit(ids, w, min, cols) {
+    if (!ids.length) return {};
+    if (ids.length * min > cols) return null;
+    var sum = ids.reduce(function (a, id) { return a + w[id]; }, 0), out = {}, total = 0;
+    ids.forEach(function (id) { out[id] = Math.max(min, Math.round(w[id] * cols / sum)); total += out[id]; });
+    function pick(most) { return ids.reduce(function (best, id) { return (most ? out[id] > out[best] : out[id] < out[best]) ? id : best; }, ids[0]); }
+    while (total > cols) { out[pick(true)] -= 1; total -= 1; }
+    while (total < cols) { out[pick(false)] += 1; total += 1; }
+    return out;
+  }
+  // The panel id is asked to be `want` wide. Dragged all the way to the full row, it takes a row of its own.
+  function resize(ids, w, id, want, min, cols) {
+    var out = {}, i = ids.indexOf(id), k, sum = 0;
+    ids.forEach(function (x) { out[x] = w[x]; sum += w[x]; });
+    want = Math.max(min, Math.min(cols, want));
+    if (i < 0 || ids.length < 2) { out[id] = want; return out; }
+    if (want >= cols) {
+      var rest = fit(ids.filter(function (x) { return x !== id; }), w, min, cols) || {};
+      for (k in rest) out[k] = rest[k];
+      out[id] = cols; return out;
+    }
+    if (want < out[id]) { out[ids[i + 1] || ids[i - 1]] += out[id] - want; out[id] = want; return out; }
+    var need = want - out[id], free = Math.max(0, Math.min(need, cols - sum));
+    need -= free;
+    var from = ids.slice(i + 1).concat(ids.slice(0, i).reverse());
+    from.forEach(function (x) { var give = Math.max(0, Math.min(need, out[x] - min)); out[x] -= give; need -= give; });
+    out[id] = want - need;
+    return out;
+  }
+  // The panels that stand in the same row as `el` on the screen, left to right.
+  function rowOf(el, all) {
+    var top = el.getBoundingClientRect().top;
+    return all.filter(function (x) { return !x.hidden && Math.abs(x.getBoundingClientRect().top - top) < 6; })
+      .sort(function (a, b) { return a.getBoundingClientRect().left - b.getBoundingClientRect().left; });
+  }
+  return Object.freeze({ fit: fit, resize: resize, rowOf: rowOf });
+})();
+
 (function () {
   'use strict';
 
-  var root = document.querySelector('[data-layout]');
+  var Rows = window.HuatRows, root = document.querySelector('[data-layout]');
   if (!root || !/^[a-z]{1,20}$/.test(root.getAttribute('data-layout') || '')) return;
   var KEY = 'huat.beta.layout.' + root.getAttribute('data-layout') + '.1', COLS = 12, MINW = 2, MINH = 120, MAXH = 1600;
   var tiles = Array.prototype.slice.call(root.querySelectorAll('[data-id]')).filter(function (t) { return /^[a-z0-9-]{1,30}$/.test(t.getAttribute('data-id')); });
@@ -60,9 +106,25 @@
   function change() { save(); refresh(); }
   function refresh() { if (applying) return; applying = true; try { apply(); } finally { applying = false; } }
 
+  function wideScreen() { return window.innerWidth >= 1200; }   // below that the panels are half a row or a whole row
+  function rowIds(id) { return Rows.rowOf(byId[id], tiles).map(function (t) { return t.getAttribute('data-id'); }); }
+  function widths(list) { var w = {}; list.forEach(function (x) { w[x] = width(x); }); return w; }
+  function put(w) { for (var k in w) state.w[k] = w[k]; }
+  function setWidth(id, want, row, w) {   // row and w: the row as it stood when the change began
+    if (!wideScreen() || !root.classList.contains('lay-on')) { state.w[id] = clamp(want, MINW, COLS); return; }
+    row = row || rowIds(id);
+    put(Rows.resize(row, w || widths(row), id, want, MINW, COLS));
+  }
   function step(id, by) {
     var shown = state.order.filter(function (x) { return state.hidden.indexOf(x) < 0; }), other = shown[shown.indexOf(id) + by];
     if (!other) return;
+    if (wideScreen() && root.classList.contains('lay-on')) {   // past the end of its row a panel joins the next row, which makes room
+      var row = rowIds(id), next = rowIds(other);
+      if (row.indexOf(other) < 0) {
+        var joined = Rows.fit(by < 0 ? next.concat([id]) : [id].concat(next), widths(next.concat([id])), MINW, COLS);
+        if (joined) { var left = row.filter(function (x) { return x !== id; }); put(Rows.fit(left, widths(left), MINW, COLS) || {}); put(joined); return; }
+      }
+    }
     var a = state.order.indexOf(id), b = state.order.indexOf(other);
     state.order[a] = other; state.order[b] = id;
   }
@@ -81,8 +143,8 @@
       if (!act) return;
       if (act === 'back') step(id, -1);
       if (act === 'fwd') step(id, 1);
-      if (act === 'narrow') state.w[id] = clamp(width(id) - 1, MINW, COLS);
-      if (act === 'wide') state.w[id] = clamp(width(id) + 1, MINW, COLS);
+      if (act === 'narrow') setWidth(id, width(id) - 1);
+      if (act === 'wide') { var was = width(id); setWidth(id, was + 1); if (width(id) === was) setWidth(id, COLS); }   // at its widest beside the others, one more gives it a row of its own
       if (act === 'short') state.h[id] = clamp(heightNow(id) - 40, MINH, MAXH);
       if (act === 'tall') state.h[id] = clamp(heightNow(id) + 40, MINH, MAXH);
       if (act === 'auto') delete state.h[id];
@@ -92,12 +154,13 @@
     var from = null;   // drag the corner: width in twelfths of the row, height in steps of 10 px
     grip.addEventListener('pointerdown', function (e) {
       e.preventDefault(); grip.setPointerCapture(e.pointerId);
-      from = { x: e.pageX, y: e.pageY, w: width(id), h: t.getBoundingClientRect().height, row: root.getBoundingClientRect().width };
+      var ids = rowIds(id);
+      from = { x: e.pageX, y: e.pageY, w: width(id), h: t.getBoundingClientRect().height, row: root.getBoundingClientRect().width, ids: ids, ws: widths(ids) };
       t.classList.add('moving');
     });
     grip.addEventListener('pointermove', function (e) {
       if (!from) return;
-      state.w[id] = clamp(from.w + Math.round((e.pageX - from.x) / (from.row / COLS)), MINW, COLS);
+      setWidth(id, from.w + Math.round((e.pageX - from.x) / (from.row / COLS)), from.ids, from.ws);
       state.h[id] = clamp(Math.round((from.h + e.pageY - from.y) / 10) * 10, MINH, MAXH);
       refresh();
     });
@@ -108,7 +171,7 @@
   var edit = el('button', 'edit', 'Edit layout'), reset = el('button', 'ghost', 'Reset layout'), done = el('button', '', 'Done');
   edit.type = reset.type = done.type = 'button';
   bar.hidden = true;
-  bar.append(el('span', 'grow', 'Move a panel with the arrows, change its size with the buttons or by dragging its bottom-right corner, and hide it with the cross. Your layout is saved in this browser only.'), hiddenList, reset, done);
+  bar.append(el('span', 'grow', 'Move a panel with the arrows, change its size with the buttons or by dragging its bottom-right corner, and hide it with the cross. A panel that grows takes the width from its neighbours in the row. Your layout is saved in this browser only.'), hiddenList, reset, done);
   root.parentNode.insertBefore(bar, root);
   var header = document.querySelector('header');
   if (header) header.appendChild(edit);

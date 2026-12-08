@@ -264,6 +264,7 @@
 </table></div></div>
 
 
+<script src="layout.js?v={{v}}"></script>
 <script>
 
 // Live headlines: recent posts of a few accounts, read from Bluesky's public address by the visitor's browser and
@@ -454,15 +455,29 @@
   }
   const change = () => { apply(); save(); };
 
+  // On a wide screen a width change moves the edge between a tile and its neighbour, so the row stays full and no tile drops a row.
+  const Rows = window.HuatRows, rowIds = id => Rows.rowOf(byId[id], boxes).map(b => b.dataset.id);
+  const widths = list => { const w = {}; for (const x of list) w[x] = width(x); return w; };
+  function setWidth(id, want, row, w) {
+    row = row || rowIds(id);
+    Object.assign(state.w, Rows.resize(row, w || widths(row), id, want, MINW, COLS));
+  }
   function step(id, by) {   // move one place earlier or later among the tiles that are showing
     const shown = state.order.filter(x => !state.hidden.includes(x)), at = shown.indexOf(id), other = shown[at + by];
     if (!other) return;
+    if (mode() === 'big') {   // past the end of its row a tile joins the next row, which makes room
+      const row = rowIds(id), next = rowIds(other);
+      if (!row.includes(other)) {
+        const joined = Rows.fit(by < 0 ? [...next, id] : [id, ...next], widths([...next, id]), MINW, COLS);
+        if (joined) { const left = row.filter(x => x !== id); Object.assign(state.w, Rows.fit(left, widths(left), MINW, COLS) || {}, joined); return; }
+      }
+    }
     const a = state.order.indexOf(id), b = state.order.indexOf(other);
     state.order[a] = other; state.order[b] = id;
   }
   function widen(id, by) {
     const w = width(id);
-    if (mode() === 'big') state.w[id] = clamp(w + 2 * Math.sign(by), MINW, COLS);
+    if (mode() === 'big') { setWidth(id, w + 2 * Math.sign(by)); if (by > 0 && width(id) === w) setWidth(id, COLS); }   // at its widest beside the others, one more gives it a row of its own
     else if (by > 0 && w < 36) state.w[id] = COLS;                     // on a laptop a tile is half a row or a whole row
     else if (by < 0 && w >= 36) state.w[id] = Math.min(base[id], 24);
   }
@@ -523,13 +538,14 @@
     let from = null;
     grip.addEventListener('pointerdown', e => {
       e.preventDefault(); grip.setPointerCapture(e.pointerId);
-      from = { x: e.pageX, y: e.pageY, w: width(id), h: b.getBoundingClientRect().height, row: dash.getBoundingClientRect().width };
+      const row = rowIds(id);
+      from = { x: e.pageX, y: e.pageY, w: width(id), h: b.getBoundingClientRect().height, row: dash.getBoundingClientRect().width, ids: row, ws: widths(row) };
       b.classList.add('moving');
     });
     grip.addEventListener('pointermove', e => {
       if (!from) return;
       const dx = e.pageX - from.x, m = mode();
-      if (m === 'big') state.w[id] = clamp(from.w + Math.round(dx / ((from.row + GAP) / COLS)), MINW, COLS);
+      if (m === 'big') setWidth(id, from.w + Math.round(dx / ((from.row + GAP) / COLS)), from.ids, from.ws);
       else if (m === 'mid' && Math.abs(dx) > from.row / 5) widen(id, dx);
       state.h[id] = clamp(Math.round((from.h + e.pageY - from.y) / 10) * 10, MINH, MAXH);
       apply();
