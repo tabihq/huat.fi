@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk kit gallery</title>
+<!-- A gallery of the desk kit (the last section of src-beta/style.css) and of the pieces src-beta/ui.js draws, laid
+     out the way the Trade, Portfolio and Research pages use them. Every figure on this page is made up: the page is
+     here to check the look, not to show a market. Open it through the local preview:  /_tests/demo_ui.html
+     Add ?show=dialog, ?show=toast, ?show=pick or ?show=focus to the address to see those states.
+     The charts are rough stand-ins drawn by the script at the foot of this page, not by charts.js. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@400;500;600;700&amp;family=Wix+Madefor+Display:wght@600;700&amp;display=swap">
+<link rel="stylesheet" href="/_src/style.css">
+</head>
+<body class="wide">
+<header>
+  <a class="brand" href="/beta/">huat.fi</a><a class="beta" href="/">beta</a>
+  <span class="status"><b>Live</b><i class="wide" aria-hidden="true">|</i><span class="wide">Desk: homies</span><i aria-hidden="true">|</i><span>Gallery, made-up figures</span></span>
+  <nav><a href="/beta/">Markets</a><a href="/beta/research">Research</a><a href="/beta/trade" class="on">Trade</a><a href="/beta/portfolio">Portfolio</a><a href="/beta/chart">Price chart</a><a href="/beta/screener">Screener</a><a href="/beta/calendar">Calendar</a><a href="/beta/curve">Yield curve</a><a href="/beta/bond">Bond calc</a><a href="/beta/fx">Currencies</a></nav>
+</header>
+<main>
+
+<!-- ============================================================ Trade -->
+<div class="dk-grid" id="trade">
+
+  <section class="dk-banner dk-full dk-p1" aria-label="Instrument">
+    <div class="dk-id"><h1 class="dk-sym">NVDA</h1><span class="tag dk-quiet">Stock token</span><p class="dk-name">NVIDIA Corp · Semiconductors</p></div>
+    <div class="dk-px"><div class="dk-last" id="last">134.80</div><div class="dk-chg down">-4.01 (-2.89%) <span class="dim">since 00:00 UTC</span></div></div>
+    <dl class="dk-stats">
+      <div><dt>Bid × size</dt><dd class="up">134.78 × 400</dd></div>
+      <div><dt>Ask × size</dt><dd class="down">134.81 × 250</dd></div>
+      <div><dt>Day range</dt><dd>133.52 – 139.10</dd></div>
+      <div><dt>Day volume</dt><dd>48.2M</dd></div>
+    </dl>
+    <div class="dk-tools" id="tools"></div>
+  </section>
+
+  <div class="dk-col dk-s6">
+    <section class="box dk-p2">
+      <div class="box-h"><b>Price chart</b><span class="tag">EMA 20 · VWAP</span><div id="frames"></div></div>
+      <div class="box-b dk-low dk-pad"><div class="dk-chart" id="candles" style="--dk-h:240px"></div></div>
+    </section>
+    <section class="box dk-grow">
+      <div class="box-h"><div id="blotter-tabs"></div><span class="tag">Day P&amp;L <span class="up">+$3,968.50</span></span></div>
+      <div class="box-b dk-scroll">
+        <table class="dk-table">
+          <thead><tr><th class="l">Symbol</th><th class="l">Order</th><th>Qty</th><th>Price</th><th class="l">Good until</th><th class="l">Status</th><th><span class="sr">Action</span></th></tr></thead>
+          <tbody>
+            <tr><td class="l"><a class="dk-tk" href="?s=NVDA">NVDA</a></td><td class="l up">Buy limit</td><td>100</td><td>134.20</td><td class="l">Today 16:00 New York</td><td class="l"><span class="tag dk-warn">Open</span></td><td><button type="button" class="dk-link down">Cancel</button></td></tr>
+            <tr><td class="l"><a class="dk-tk" href="?s=MSFT">MSFT</a></td><td class="l down">Sell limit</td><td>50</td><td>498.00</td><td class="l">Until cancelled</td><td class="l"><span class="tag dk-warn">Open</span></td><td><button type="button" class="dk-link down">Cancel</button></td></tr>
+            <tr><td class="l"><a class="dk-tk" href="?s=BTC">BTC</a></td><td class="l up">Buy stop</td><td>0.25</td><td>97,000.00</td><td class="l">Until cancelled</td><td class="l"><span class="tag dk-warn">Open</span></td><td><button type="button" class="dk-link down">Cancel</button></td></tr>
+            <tr><td class="l"><a class="dk-tk" href="?s=SPY">SPY</a></td><td class="l up">Buy market</td><td>20</td><td>682.41</td><td class="l dim">—</td><td class="l"><span class="tag dk-good">Filled</span></td><td><a class="dk-link" href="?s=SPY">Trade</a></td></tr>
+            <tr><td class="l"><a class="dk-tk" href="?s=TSLA">TSLA</a></td><td class="l down">Sell stop</td><td>15</td><td>401.50</td><td class="l dim">—</td><td class="l"><span class="tag dk-quiet">Expired</span></td><td><a class="dk-link" href="?s=TSLA">Trade</a></td></tr>
+            <tr><td class="l"><a class="dk-tk" href="?s=ETH">ETH</a></td><td class="l up">Buy market</td><td>4</td><td class="dim">—</td><td class="l dim">—</td><td class="l"><span class="tag dk-bad">Rejected</span></td><td><a class="dk-link" href="?s=ETH">Trade</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="dk-col dk-s3">
+    <section class="box">
+      <div class="box-h"><b>Order book</b><span class="tag">NVDA</span></div>
+      <div class="box-b">
+        <div class="dk-book">
+          <div class="dk-book-h"><span>Price</span><span>Size</span><span>Total</span></div>
+          <div class="dk-lv dk-ask" style="--dk-fill:97%"><span>134.86</span><span>1,420</span><span>3,890</span></div>
+          <div class="dk-lv dk-ask" style="--dk-fill:62%"><span>134.84</span><span>980</span><span>2,470</span></div>
+          <div class="dk-lv dk-ask" style="--dk-fill:37%"><span>134.82</span><span>1,240</span><span>1,490</span></div>
+          <div class="dk-lv dk-ask" style="--dk-fill:6%"><span>134.81</span><span>250</span><span>250</span></div>
+          <div class="dk-spread"><span>Spread</span><span>0.03 (0.02%)</span></div>
+          <div class="dk-lv dk-bid" style="--dk-fill:10%"><span>134.78</span><span>400</span><span>400</span></div>
+          <div class="dk-lv dk-bid" style="--dk-fill:31%"><span>134.76</span><span>850</span><span>1,250</span></div>
+          <div class="dk-lv dk-bid" style="--dk-fill:59%"><span>134.74</span><span>1,100</span><span>2,350</span></div>
+          <div class="dk-lv dk-bid" style="--dk-fill:100%"><span>134.72</span><span>1,650</span><span>4,000</span></div>
+        </div>
+      </div>
+    </section>
+    <section class="box dk-grow">
+      <div class="box-h"><b>Time and sales</b><span class="tag live">Live</span></div>
+      <div class="box-b dk-scroll">
+        <table class="dk-table dk-tape">
+          <thead><tr><th>Time</th><th>Price</th><th>Size</th></tr></thead>
+          <tbody>
+            <tr><td>10:35:18</td><td class="up">134.80</td><td>200</td></tr>
+            <tr><td>10:35:16</td><td class="down">134.79</td><td>500</td></tr>
+            <tr><td>10:35:14</td><td class="up">134.81</td><td>120</td></tr>
+            <tr><td>10:35:11</td><td class="down">134.78</td><td>400</td></tr>
+            <tr><td>10:35:08</td><td class="up">134.82</td><td>310</td></tr>
+            <tr><td>10:35:02</td><td class="up">134.82</td><td>75.5</td></tr>
+            <tr><td>10:34:57</td><td class="down">134.80</td><td>1,200</td></tr>
+            <tr><td>10:34:51</td><td class="down">134.81</td><td>60</td></tr>
+            <tr><td>10:34:44</td><td class="up">134.83</td><td>240</td></tr>
+            <tr><td>10:34:40</td><td class="up">134.82</td><td>18.25</td></tr>
+            <tr><td>10:34:31</td><td class="down">134.79</td><td>900</td></tr>
+            <tr><td>10:34:27</td><td class="up">134.80</td><td>150</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="dk-col dk-s3">
+    <section class="box dk-p3">
+      <div class="box-h"><b>Order ticket</b><span class="tag">Play money</span></div>
+      <div class="box-b">
+        <form class="dk-ticket" id="ticket" novalidate>
+          <div class="dk-bs" role="group" aria-label="Side">
+            <button type="button" class="dk-buy" aria-pressed="true">Buy</button>
+            <button type="button" class="dk-sell" aria-pressed="false">Sell</button>
+          </div>
+          <div class="dk-field"><span class="dk-label">Order type</span><div class="dk-seg" id="otype"></div></div>
+          <div class="dk-field">
+            <div class="dk-field-h"><label for="qty">Quantity</label><button type="button" class="dk-mini">Max 624.6</button></div>
+            <div class="dk-inbox"><input id="qty" inputmode="decimal" autocomplete="off" value="100"><span class="dk-unit">shares</span></div>
+            <div class="dk-quick"><button type="button">25%</button><button type="button">50%</button><button type="button">75%</button><button type="button">100%</button></div>
+          </div>
+          <div class="dk-field">
+            <div class="dk-field-h"><label for="limit">Limit price</label><button type="button" class="dk-mini">Mid 134.80</button></div>
+            <div class="dk-inbox"><input id="limit" inputmode="decimal" autocomplete="off" value="134.80"><span class="dk-unit">USD</span></div>
+          </div>
+          <div class="dk-field dk-inline"><label for="tif">Time in force</label><select id="tif"><option>Day</option><option>Until cancelled</option><option>Fill now or cancel</option></select></div>
+          <dl class="dk-kv dk-well">
+            <div><dt>Estimated cost</dt><dd>$13,480.00</dd></div>
+            <div><dt>Buying power</dt><dd>$84,210.00</dd></div>
+            <div><dt>Cash after</dt><dd>$70,730.00</dd></div>
+            <div><dt>Fee</dt><dd class="up">$0.00</dd></div>
+          </dl>
+          <p class="dk-msg dk-bad" role="alert"></p>
+          <button type="submit" class="dk-go dk-buy">Place buy limit order</button>
+          <p class="dk-msg">Paper trading: play money and simulated fills. No real order is placed.</p>
+        </form>
+      </div>
+    </section>
+  </div>
+
+</div>
+
+<!-- ============================================================ Portfolio -->
+<h2>Portfolio page</h2>
+<div class="dk-grid" id="portfolio">
+
+  <div class="cards dk-kpis dk-full">
+    <div class="card"><div class="k">Net asset value</div><div class="v">$104,218.90</div><div class="s up">+$1,218.90 (+1.18%) today</div></div>
+    <div class="card"><div class="k">Total profit or loss</div><div class="v up">+$4,218.90</div><div class="s">+4.22% on $100,000.00</div></div>
+    <div class="card"><div class="k">Cash</div><div class="v mid">$20,427.31</div><div class="s">19.6% of the account</div></div>
+    <div class="card"><div class="k">Risk · Sharpe / beta</div><div class="v">1.84 <small>/ 1.12</small></div><div class="s down">Largest fall -6.4%</div></div>
+  </div>
+
+  <div class="dk-col dk-s8">
+    <section class="box">
+      <div class="box-h"><b>Account against SPY</b>
+        <div class="dk-legend"><span class="dk-stock"><i></i>Account +4.2%</span><span style="--dk-c: var(--blue)"><i></i>SPY +2.9%</span></div>
+        <div id="ranges"></div></div>
+      <div class="box-b dk-low dk-pad"><div class="dk-chart" id="curve" style="--dk-h:200px"></div></div>
+    </section>
+    <section class="box dk-grow">
+      <div class="box-h"><b>Holdings</b><div id="filters"></div></div>
+      <div class="box-b dk-scroll">
+        <table class="dk-table" id="holdings">
+          <thead><tr>
+            <th class="l dk-stick"><button type="button" class="dk-sort">Asset</button></th>
+            <th class="l">Class</th>
+            <th><button type="button" class="dk-sort">Qty</button></th>
+            <th><button type="button" class="dk-sort">Avg cost</button></th>
+            <th><button type="button" class="dk-sort">Price</button></th>
+            <th aria-sort="descending"><button type="button" class="dk-sort">Value</button></th>
+            <th><button type="button" class="dk-sort">Weight</button></th>
+            <th><button type="button" class="dk-sort">Profit or loss</button></th>
+            <th><button type="button" class="dk-sort">Today</button></th>
+            <th><span class="sr">Action</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td class="l dk-stick"><a class="dk-tk" href="?s=NVDA">NVDA</a></td><td class="l">Stock token</td><td>180</td><td>121.40</td><td>134.80</td><td>$24,264.00</td><td>23.3%</td><td class="up">+$2,412.00</td><td class="down">-$721.80</td><td><a class="dk-link" href="?s=NVDA">Trade</a></td></tr>
+            <tr><td class="l dk-stick"><a class="dk-tk" href="?s=SPY">SPY</a></td><td class="l">ETF token</td><td>31</td><td>668.10</td><td>682.41</td><td>$21,154.71</td><td>20.3%</td><td class="up">+$443.61</td><td class="up">+$96.10</td><td><a class="dk-link" href="?s=SPY">Trade</a></td></tr>
+            <tr><td class="l dk-stick"><a class="dk-tk" href="?s=MSFT">MSFT</a></td><td class="l">Stock token</td><td>40</td><td>471.25</td><td>493.60</td><td>$19,744.00</td><td>18.9%</td><td class="up">+$894.00</td><td class="up">+$212.40</td><td><a class="dk-link" href="?s=MSFT">Trade</a></td></tr>
+            <tr><td class="l dk-stick"><a class="dk-tk" href="?s=BTC">BTC</a></td><td class="l">Crypto</td><td>0.11</td><td>91,300.00</td><td>96,420.00</td><td>$10,606.20</td><td>10.2%</td><td class="up">+$563.20</td><td class="up">+$222.31</td><td><a class="dk-link" href="?s=BTC">Trade</a></td></tr>
+            <tr><td class="l dk-stick"><a class="dk-tk" href="?s=ETH">ETH</a></td><td class="l">Crypto</td><td>2.35</td><td>3,587.00</td><td>3,412.50</td><td>$8,019.38</td><td>7.7%</td><td class="down">-$410.08</td><td class="down">-$58.75</td><td><a class="dk-link" href="?s=ETH">Trade</a></td></tr>
+            <tr><td class="l dk-stick"><a class="dk-tk" href="?s=BRK.B">BRK.B</a></td><td class="l">Stock token</td><td>0.006821</td><td>498.30</td><td class="dim" title="No price right now. Valued at cost.">—</td><td>$3.40</td><td>0.0%</td><td class="dim">—</td><td class="dim">—</td><td><a class="dk-link" href="?s=BRK.B">Trade</a></td></tr>
+            <tr class="dk-total"><td class="l dk-stick">Cash</td><td class="l"></td><td></td><td></td><td></td><td>$20,427.31</td><td>19.6%</td><td></td><td></td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="dk-col dk-split">
+    <section class="box">
+      <div class="box-h"><b>Allocation</b><span class="tag">Target against actual</span></div>
+      <div class="box-b dk-pad">
+        <div class="dk-chart" id="donut" style="--dk-h:150px"></div>
+        <div class="dk-legend" style="justify-content:center;margin:8px 0 12px"><span class="dk-stock"><i></i>Stocks</span><span class="dk-etf"><i></i>ETFs</span><span class="dk-crypto"><i></i>Crypto</span><span class="dk-cash"><i></i>Cash</span></div>
+        <div class="dk-bars">
+          <div class="dk-stock"><div class="dk-bar-h"><span>Stocks</span><span><b>42.2%</b> / 50% target</span></div><div class="dk-bar" aria-hidden="true"><i style="width:42.2%"></i><b style="left:50%"></b></div></div>
+          <div class="dk-etf"><div class="dk-bar-h"><span>ETFs</span><span><b>20.3%</b> / 20% target</span></div><div class="dk-bar" aria-hidden="true"><i style="width:20.3%"></i><b style="left:20%"></b></div></div>
+          <div class="dk-crypto"><div class="dk-bar-h"><span>Crypto</span><span><b>17.9%</b> / 10% target</span></div><div class="dk-bar" aria-hidden="true"><i style="width:17.9%"></i><b style="left:10%"></b></div></div>
+          <div class="dk-cash"><div class="dk-bar-h"><span>Cash</span><span><b>19.6%</b> / 20% target</span></div><div class="dk-bar" aria-hidden="true"><i style="width:19.6%"></i><b style="left:20%"></b></div></div>
+        </div>
+      </div>
+    </section>
+    <section class="box dk-grow">
+      <div class="box-h"><b>Rebalance</b><span class="tag dk-warn">Out of band</span></div>
+      <div class="box-b dk-pad">
+        <dl class="dk-kv">
+          <div><dt>Largest drift</dt><dd class="mid">+7.9 points (crypto)</dd></div>
+          <div><dt>To sell</dt><dd>$8,225.00 of crypto</dd></div>
+          <div><dt>To buy</dt><dd>$8,130.00 of stocks</dd></div>
+        </dl>
+        <button type="button" class="ghost dk-wide" style="margin-top:12px">Preview rebalance trades</button>
+        <p class="dk-msg" style="margin-top:8px">A preview only. Nothing is traded until you place the orders yourself.</p>
+      </div>
+    </section>
+  </div>
+
+</div>
+
+<!-- ============================================================ Research -->
+<h2>Research page</h2>
+<div class="dk-grid" id="research">
+
+  <section class="dk-banner dk-full" aria-label="Company">
+    <div class="dk-id"><h1 class="dk-sym">NVDA</h1><span class="tag dk-quiet">USD · billions</span><p class="dk-name">NVIDIA Corp · Semiconductors · fiscal year ends 25 Jan</p></div>
+    <div class="dk-px"><div class="dk-last">134.80</div><div class="dk-chg down">-2.89%</div></div>
+    <dl class="dk-stats">
+      <div><dt>Market value</dt><dd>$3.29T</dd></div>
+      <div><dt>Price / earnings</dt><dd>46.2</dd></div>
+      <div><dt>Shares</dt><dd>24.4B</dd></div>
+      <div><dt>Latest filing</dt><dd>10-K, 26 Feb 2026</dd></div>
+    </dl>
+    <div class="dk-tools"><div id="periods"></div><span class="tag dk-quiet">Source: SEC EDGAR</span></div>
+  </section>
+
+  <div class="cards dk-kpis dk-8 dk-full">
+    <div class="card"><div class="k">Revenue</div><div class="v">$130.5B</div><div class="s up">+114% on the year</div></div>
+    <div class="card"><div class="k">Gross margin</div><div class="v">75.0%</div><div class="s up">+2.3 points</div></div>
+    <div class="card"><div class="k">Operating income</div><div class="v">$81.4B</div><div class="s up">+147% on the year</div></div>
+    <div class="card"><div class="k">Net margin</div><div class="v">55.8%</div><div class="s up">+6.9 points</div></div>
+    <div class="card"><div class="k">EPS, diluted</div><div class="v">$2.95</div><div class="s up">+148% on the year</div></div>
+    <div class="card"><div class="k">Return on equity</div><div class="v mid">115.2%</div><div class="s up">+23.8 points</div></div>
+    <div class="card"><div class="k">Free cash flow</div><div class="v">$60.9B</div><div class="s up">+125% on the year</div></div>
+    <div class="card"><div class="k">Debt / equity</div><div class="v">0.13</div><div class="s down">-0.08</div></div>
+  </div>
+
+  <section class="box">
+    <div class="box-h"><b>Revenue and earnings</b><span class="tag">FY23 to FY26</span></div>
+    <div class="box-b dk-pad">
+      <div class="dk-legend" style="margin-bottom:8px"><span><i></i>Revenue</span><span style="--dk-c: var(--blue)"><i></i>Operating income</span><span style="--dk-c: var(--up)"><i></i>Net income</span></div>
+      <div class="dk-chart" id="bars" style="--dk-h:170px"></div>
+    </div>
+  </section>
+
+  <section class="box">
+    <div class="box-h"><b>Balance sheet</b><span class="tag">$111.6B of assets</span></div>
+    <div class="box-b dk-pad">
+      <div class="dk-bars">
+        <div style="--dk-c: var(--blue)"><div class="dk-bar-h"><span>Cash and securities</span><span><b>$43.2B</b></span></div><div class="dk-bar" aria-hidden="true"><i style="width:39%"></i></div></div>
+        <div><div class="dk-bar-h"><span>Receivables and inventory</span><span><b>$33.1B</b></span></div><div class="dk-bar" aria-hidden="true"><i style="width:30%"></i></div></div>
+        <div style="--dk-c: var(--down)"><div class="dk-bar-h"><span>Total debt</span><span><b>$10.2B</b></span></div><div class="dk-bar" aria-hidden="true"><i style="width:9%"></i></div></div>
+        <div style="--dk-c: var(--up)"><div class="dk-bar-h"><span>Shareholders' equity</span><span><b>$79.3B</b></span></div><div class="dk-bar" aria-hidden="true"><i style="width:71%"></i></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="box">
+    <div class="box-h"><b>Return on equity</b><span class="tag">FY26</span></div>
+    <div class="box-b dk-pad">
+      <div class="dk-tiles">
+        <div class="dk-tile dk-key"><div class="k">Return on equity</div><div class="v">115.2%</div><div class="s up">+23.8 points on the year</div></div>
+        <div class="dk-tile"><div class="k">Net margin</div><div class="v">55.8%</div></div>
+        <div class="dk-tile"><div class="k">Asset turnover</div><div class="v">1.18</div></div>
+        <div class="dk-tile"><div class="k">Equity multiple</div><div class="v">1.75</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="box dk-full">
+    <div class="box-h"><b>Income statement</b><span class="tag">USD, billions</span></div>
+    <div class="box-b dk-scroll">
+      <table class="dk-table">
+        <thead><tr><th class="l dk-stick">Fiscal year</th><th>FY21</th><th>FY22</th><th>FY23</th><th>FY24</th><th>FY25</th><th>FY26</th></tr></thead>
+        <tbody>
+          <tr class="dk-sec"><td class="dk-stick">Income</td><td colspan="6"></td></tr>
+          <tr><td class="l dk-stick">Revenue</td><td>16.7</td><td>26.9</td><td>27.0</td><td>60.9</td><td>130.5</td><td>216.0</td></tr>
+          <tr><td class="l dk-stick dk-sub">Cost of revenue</td><td>6.3</td><td>9.4</td><td>11.6</td><td>16.6</td><td>32.6</td><td>61.9</td></tr>
+          <tr><td class="l dk-stick">Gross profit</td><td>10.4</td><td>17.5</td><td>15.4</td><td>44.3</td><td>97.9</td><td>154.1</td></tr>
+          <tr><td class="l dk-stick dk-sub">Research and development</td><td>3.9</td><td>5.3</td><td>7.3</td><td>8.7</td><td>12.9</td><td>18.5</td></tr>
+          <tr><td class="l dk-stick dk-sub">Selling and administration</td><td>1.9</td><td>2.2</td><td>2.4</td><td>2.7</td><td>3.5</td><td>4.6</td></tr>
+          <tr><td class="l dk-stick">Operating income</td><td>4.5</td><td>10.0</td><td>4.2</td><td>33.0</td><td>81.5</td><td>131.0</td></tr>
+          <tr class="dk-total"><td class="l dk-stick">Net income</td><td>4.3</td><td>9.8</td><td>4.4</td><td>29.8</td><td>72.9</td><td>113.4</td></tr>
+          <tr class="dk-sec"><td class="dk-stick">Per share</td><td colspan="6"></td></tr>
+          <tr><td class="l dk-stick">EPS, diluted</td><td>0.17</td><td>0.39</td><td>0.17</td><td>1.19</td><td>2.94</td><td>4.61</td></tr>
+          <tr><td class="l dk-stick">Free cash flow per share</td><td><span class="dk-derived" title="Free cash flow divided by diluted shares. Worked out by this site.">0.19</span></td><td><span class="dk-derived" title="Free cash flow divided by diluted shares. Worked out by this site.">0.32</span></td><td><span class="dk-derived" title="Free cash flow divided by diluted shares. Worked out by this site.">0.15</span></td><td><span class="dk-derived" title="Free cash flow divided by diluted shares. Worked out by this site.">1.08</span></td><td><span class="dk-derived" title="Free cash flow divided by diluted shares. Worked out by this site.">2.45</span></td><td class="dim">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+</div>
+
+<!-- ============================================================ States and small things -->
+<h2>States and small things</h2>
+<div class="dk-grid" id="states">
+
+  <p class="dk-notice dk-full">This browser is not keeping the paper account. It will be gone when you close this page.</p>
+  <p class="dk-notice dk-bad dk-full" role="alert">Prices cannot be read right now. Orders cannot be placed until they come back.</p>
+
+  <section class="box">
+    <div class="box-h"><b>Order ticket, sell side with a mistake</b></div>
+    <div class="box-b">
+      <form class="dk-ticket" novalidate>
+        <div class="dk-bs" role="group" aria-label="Side">
+          <button type="button" class="dk-buy" aria-pressed="false">Buy</button>
+          <button type="button" class="dk-sell" aria-pressed="true">Sell</button>
+        </div>
+        <div class="dk-field"><span class="dk-label">Order type</span><div class="dk-seg" id="otype2"></div></div>
+        <div class="dk-field">
+          <div class="dk-field-h"><label for="qty2">Quantity</label><button type="button" class="dk-mini">Max 180</button></div>
+          <div class="dk-inbox"><input id="qty2" inputmode="decimal" autocomplete="off" value="250" aria-invalid="true" aria-describedby="err2"><span class="dk-unit">shares</span><button type="button" class="dk-mini">Max</button></div>
+        </div>
+        <div class="dk-field">
+          <div class="dk-field-h"><label for="stop2">Stop price</label><button type="button" class="dk-mini">Bid 134.78</button></div>
+          <div class="dk-inbox"><input id="stop2" inputmode="decimal" autocomplete="off" value="131.00"><span class="dk-unit">USD</span></div>
+        </div>
+        <div class="dk-field"><span class="dk-label">Time in force</span><div class="dk-seg" id="tif2"></div></div>
+        <dl class="dk-kv dk-well">
+          <div><dt>Estimated proceeds</dt><dd>$32,750.00</dd></div>
+          <div><dt>You hold</dt><dd>180</dd></div>
+        </dl>
+        <p class="dk-msg dk-bad" role="alert" id="err2">You hold 180 NVDA. You cannot sell more than you hold.</p>
+        <button type="submit" class="dk-go dk-sell" disabled>Place sell stop order</button>
+      </form>
+    </div>
+  </section>
+
+  <div class="dk-col">
+    <section class="box">
+      <div class="box-h"><b>Place-order buttons</b></div>
+      <div class="box-b dk-pad" style="display:grid;gap:8px">
+        <button type="button" class="dk-go dk-buy" id="go-buy">Place buy market order</button>
+        <button type="button" class="dk-go dk-sell">Place sell limit order</button>
+        <button type="button" class="dk-go dk-buy" disabled>Market closed</button>
+        <p class="dk-msg dk-warn">The market for this token is closed. A limit order can still be placed and will wait.</p>
+        <p class="dk-msg dk-good">Bought 100 NVDA at 134.81.</p>
+        <p class="dk-msg dk-bad">This order is worth less than $1.</p>
+      </div>
+    </section>
+    <section class="box">
+      <div class="box-h"><b>Tags</b></div>
+      <div class="box-b dk-pad">
+        <div class="tags"><span class="tag dk-good">Filled</span><span class="tag dk-warn">Open</span><span class="tag dk-bad">Rejected</span><span class="tag dk-quiet">Cancelled</span><span class="tag dk-quiet">ETF token</span><span class="tag">A plain note</span></div>
+        <div class="tags" id="sources" style="margin-top:8px"></div>
+      </div>
+    </section>
+    <section class="box">
+      <div class="box-h"><b>Buttons</b></div>
+      <div class="box-b dk-pad">
+        <div class="tags" style="gap:8px"><button type="button" id="ask">Ask a question</button><button type="button" class="ghost" id="say">Show a message</button><button type="button" class="dk-danger">Reset account</button><button type="button" class="ghost" disabled>Not now</button><button type="button" class="dk-mini">A small text button</button><a class="dk-link" href="#states">A quiet link</a></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="dk-col">
+    <section class="box">
+      <div class="box-h"><b>Nothing here</b></div>
+      <div class="box-b"><p class="dk-empty">No open orders. Place one with the ticket.</p></div>
+    </section>
+    <section class="box">
+      <div class="box-h"><b>Still loading</b></div>
+      <div class="box-b"><p class="dk-loading">Reading the order book.</p></div>
+    </section>
+    <section class="box">
+      <div class="box-h"><b>Could not load</b></div>
+      <div class="box-b"><p class="dk-error">Prices cannot be read right now. The page will try again.</p></div>
+    </section>
+    <section class="box">
+      <div class="box-h"><b>Inside a table</b></div>
+      <div class="box-b dk-scroll">
+        <table class="dk-table"><thead><tr><th class="l">Symbol</th><th>Qty</th><th>Price</th></tr></thead>
+          <tbody><tr><td class="dk-empty" colspan="3">No fills yet.</td></tr></tbody></table>
+      </div>
+    </section>
+  </div>
+
+  <section class="box">
+    <div class="box-h"><b>The rules</b></div>
+    <div class="box-b">
+      <ul class="dk-notes">
+        <li>Play money only. You start with $100,000.</li>
+        <li>No fees. No borrowing and no short selling.</li>
+        <li>A market order fills in full at the ask when you buy and at the bid when you sell.</li>
+        <li>Dividends and stock splits are not applied to paper positions.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="box">
+    <div class="box-h"><b>Dialog and message</b></div>
+    <div class="box-b dk-pad" style="display:grid;gap:8px;justify-items:start">
+      <!-- shown in place here; HuatUI.confirm opens the same box over the page -->
+      <dialog class="dk-dialog" open style="position:static;margin:0">
+        <p class="dk-dialog-h">Reset the paper account</p>
+        <p class="dk-dialog-t">All positions, orders and history are removed and you start again with $100,000. This cannot be undone.</p>
+        <div class="dk-dialog-b"><button type="button" class="ghost">Keep the account</button><button type="button" class="dk-danger">Reset</button></div>
+      </dialog>
+      <div class="dk-toast dk-good">Bought 100 NVDA at 134.81.</div>
+      <div class="dk-toast dk-bad">The order was rejected: the market is closed.</div>
+      <div class="dk-toast">Order cancelled.</div>
+    </div>
+  </section>
+
+  <section class="box">
+    <div class="box-h"><b>Backup as text</b></div>
+    <div class="box-b dk-pad">
+      <label class="sr" for="backup">The account as text</label>
+      <textarea class="dk-area" id="backup" spellcheck="false">{"v":1,"id":"demo","startCash":100000,"cash":20427.31,"positions":{"NVDA":{"qty":180,"cost":21852}},"orders":[],"fills":[]}</textarea>
+      <div class="tags" style="gap:8px;margin-top:8px"><button type="button" class="ghost">Copy</button><button type="button" class="ghost">Load this text</button></div>
+    </div>
+  </section>
+
+  <section class="box">
+    <div class="box-h"><b>Label and value lines</b></div>
+    <div class="box-b dk-pad">
+      <dl class="dk-kv">
+        <div><dt>Buying power</dt><dd>$84,210.00</dd></div>
+        <div><dt>Set aside for open orders</dt><dd>$13,420.00</dd></div>
+        <div><dt>Realized profit or loss</dt><dd class="down">-$182.40</dd></div>
+        <div><dt>Account opened</dt><dd>2 Nov 2026</dd></div>
+      </dl>
+    </div>
+  </section>
+
+</div>
+
+<p class="note" id="measure"></p>
+</main>
+
+<script>
+// A stand-in for market.js with a handful of instruments, so the picker and the source tag have something to show.
+window.HuatMarket = (function () {
+  var rows = [
+    ['AAPL', 'Apple Inc', 'stock'], ['AMZN', 'Amazon.com Inc', 'stock'], ['BRK.B', 'Berkshire Hathaway Inc', 'stock'],
+    ['MSFT', 'Microsoft Corp', 'stock'], ['NFLX', 'Netflix Inc', 'stock'], ['NVDA', 'NVIDIA Corp', 'stock'],
+    ['NVO', 'Novo Nordisk A/S', 'stock'], ['TSLA', 'Tesla Inc', 'stock'], ['QQQ', 'Invesco QQQ Trust', 'etf'],
+    ['SPY', 'SPDR S&P 500 ETF Trust', 'etf'], ['BTC', 'Bitcoin', 'crypto'], ['ETH', 'Ether', 'crypto'], ['SOL', 'Solana', 'crypto']
+  ].map(function (r) { return { sym: r[0], name: r[1], cls: r[2], sector: '', pair: '', priceDp: 2, qtyDp: 6, research: r[2] === 'stock' }; });
+  function find(sym) {
+    var s = String(sym).toUpperCase();
+    return rows.filter(function (r) { return r.sym === s; })[0] || null;
+  }
+  function search(text, limit) {
+    var q = String(text).trim().toUpperCase();
+    if (!q) return [];
+    var exact = rows.filter(function (r) { return r.sym === q; });
+    var starts = rows.filter(function (r) { return r.sym !== q && r.sym.indexOf(q) === 0; });
+    var named = rows.filter(function (r) { return r.sym.indexOf(q) !== 0 && r.name.toUpperCase().indexOf(q) >= 0; });
+    return exact.concat(starts, named).slice(0, limit || 12);
+  }
+  return {
+    ready: Promise.resolve(), mock: true, find: find, search: search,
+    instruments: function () { return rows.slice(); },
+    status: function () { return { state: 'mock', text: 'Simulated prices', source: 'made up', lastOk: Date.now() }; },
+    onStatus: function () { return function () {}; }
+  };
+})();
+</script>
+<script src="/_src/ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  var UI = window.HuatUI, el = UI.el, $ = function (id) { return document.getElementById(id); };
+  var query = new URLSearchParams(location.search), show = query.get('show') || '', framed = Number(query.get('frame'));
+
+  // ?frame=390 shows this page inside a frame of that width and nothing else. The test browser cannot make its window
+  // narrower than about 500 px, so this is how a phone-sized picture is taken:
+  //   python tests/browser.py shot "_tests/demo_ui.html?frame=390" phone.png --size 600x9000 --scale 2
+  if (framed >= 280 && framed <= 2000) {
+    query.delete('frame');
+    var inner = document.createElement('iframe');   // HuatUI.el does not make frames, on purpose
+    inner.title = 'The gallery at ' + framed + ' px wide';
+    inner.style.cssText = 'display:block;width:' + framed + 'px;height:600px;border:0';
+    inner.src = location.pathname + (query.toString() ? '?' + query.toString() : '');
+    var fit = function () { try { inner.style.height = inner.contentDocument.documentElement.scrollHeight + 'px'; } catch (e) { /* not loaded yet */ } };
+    inner.addEventListener('load', function () { fit(); setTimeout(fit, 300); setTimeout(fit, 2000); });
+    document.body.textContent = '';
+    document.body.appendChild(inner);
+    return;
+  }
+
+  // ---- the pieces ui.js draws
+  var tools = $('tools');
+  UI.picker(tools, { value: 'NVDA', onPick: function (ins) { UI.toast('Picked ' + ins.sym + ', ' + ins.name + '.', 'ok'); } });
+  var source = el('span');
+  tools.appendChild(source);
+  UI.sourceTag(source);
+
+  UI.tabs($('frames'), [{ id: '1', label: '1m' }, { id: '5', label: '5m' }, { id: '15', label: '15m' }, { id: '60', label: '1h' }, { id: '1440', label: '1d' }], { value: '5', label: 'Candle size' });
+  UI.tabs($('blotter-tabs'), [{ id: 'orders', label: 'Orders (6)' }, { id: 'positions', label: 'Positions (5)' }, { id: 'fills', label: 'Fills' }], { label: 'Blotter' });
+  UI.tabs($('otype'), [{ id: 'limit', label: 'Limit' }, { id: 'market', label: 'Market' }, { id: 'stop', label: 'Stop' }], { label: 'Order type' });
+  UI.tabs($('ranges'), [{ id: '1m', label: '1M' }, { id: '3m', label: '3M' }, { id: 'all', label: 'All' }], { value: 'all', label: 'Period' });
+  UI.tabs($('filters'), [{ id: 'all', label: 'All' }, { id: 'stock', label: 'Stocks' }, { id: 'etf', label: 'ETFs' }, { id: 'crypto', label: 'Crypto' }], { label: 'Asset class' });
+  UI.tabs($('periods'), [{ id: 'annual', label: 'Annual' }, { id: 'quarterly', label: 'Quarterly' }], { label: 'Reporting period' });
+  UI.tabs($('otype2'), [{ id: 'limit', label: 'Limit' }, { id: 'market', label: 'Market' }, { id: 'stop', label: 'Stop' }], { value: 'stop', label: 'Order type' });
+  UI.tabs($('tif2'), [{ id: 'day', label: 'Day' }, { id: 'gtc', label: 'Until cancelled' }, { id: 'ioc', label: 'Fill now or cancel' }], { value: 'gtc', label: 'Time in force' });
+
+  // The source tag in each of its four states: one stand-in market per state.
+  [['live', 'Kraken, live'], ['slow', 'Kraken, slow'], ['offline', 'Kraken, offline'], ['mock', '']].forEach(function (s) {
+    var real = window.HuatMarket, tag = el('span');
+    window.HuatMarket = { mock: s[0] === 'mock', status: function () { return { state: s[0], text: s[1], source: 'Kraken', lastOk: Date.now() }; }, onStatus: function () { return function () {}; } };
+    $('sources').appendChild(tag);
+    UI.sourceTag(tag);
+    window.HuatMarket = real;
+  });
+
+  // The buy and sell switch and the sort buttons work, so their pressed and sorted looks can be tried by hand.
+  document.querySelectorAll('.dk-bs').forEach(function (group) {
+    group.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (b) group.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    });
+  });
+  $('holdings').addEventListener('click', function (e) {
+    var b = e.target.closest('.dk-sort'), th = b && b.parentNode;
+    if (!th) return;
+    var next = th.getAttribute('aria-sort') === 'descending' ? 'ascending' : 'descending';
+    $('holdings').querySelectorAll('th[aria-sort]').forEach(function (x) { x.removeAttribute('aria-sort'); });
+    th.setAttribute('aria-sort', next);
+  });
+  document.querySelectorAll('form').forEach(function (f) { f.addEventListener('submit', function (e) { e.preventDefault(); UI.toast('Nothing is sent from this page.', ''); }); });
+  $('say').addEventListener('click', function () { UI.toast('Bought 100 NVDA at 134.81.', 'ok'); });
+  $('ask').addEventListener('click', function () {
+    UI.confirm('Reset the paper account?\nAll positions, orders and history are removed and you start again with $100,000.', { ok: 'Reset', cancel: 'Keep the account', danger: true })
+      .then(function (yes) { UI.toast(yes ? 'You pressed Reset.' : 'You kept the account.', yes ? 'bad' : ''); });
+  });
+  // The last price moves a little every two seconds, to show HuatUI.flash. ?show=still keeps it still for pictures.
+  var price = 134.80;
+  if (show !== 'still') setInterval(function () { price = Math.round((price + (Math.random() - 0.5) * 0.1) * 100) / 100; $('last').textContent = UI.fmt.price(price, 2); UI.flash($('last'), price); }, 2000);
+
+  // ---- rough stand-in charts, drawn again whenever the window changes width
+  var NS = 'http://www.w3.org/2000/svg', seed;
+  function svg(tag, attrs, kids) {
+    var n = document.createElementNS(NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    (kids || []).forEach(function (k) { n.appendChild(k); });
+    return n;
+  }
+  function label(x, y, text, anchor) {
+    var t = svg('text', { x: x, y: y, fill: 'var(--dim)', 'font-family': 'var(--mono)', 'font-size': 10, 'text-anchor': anchor || 'start' });
+    t.textContent = text;
+    return t;
+  }
+  function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+  function frame(host, h, name) {
+    var w = Math.max(200, host.clientWidth);
+    var root = svg('svg', { width: w, height: h, viewBox: '0 0 ' + w + ' ' + h, role: 'img', 'aria-label': name });
+    root.style.display = 'block';
+    host.textContent = '';
+    host.appendChild(root);
+    return { root: root, w: w, h: h };
+  }
+  function grid(f, lo, hi, right, fmt) {
+    for (var i = 0; i < 4; i++) {
+      var y = 12 + i * (f.h - 36) / 3, v = hi - i * (hi - lo) / 3;
+      f.root.appendChild(svg('line', { x1: 0, x2: f.w - right, y1: y, y2: y, stroke: 'var(--line)', 'stroke-dasharray': '2 3' }));
+      f.root.appendChild(label(f.w - right + 6, y + 3, fmt(v)));
+    }
+  }
+  function candles() {
+    var f = frame($('candles'), 240, 'Stand-in candle chart'), n = Math.floor((f.w - 60) / 11), lo = 133, hi = 139.5, p = 138.6, avg = [], i;
+    var y = function (v) { return 12 + (hi - v) / (hi - lo) * (f.h - 36); };
+    seed = 7;
+    grid(f, lo, hi, 52, function (v) { return v.toFixed(2); });
+    for (i = 0; i < n; i++) {
+      var o = p, c = Math.max(lo + 0.4, Math.min(hi - 0.3, o + (rnd() - 0.5 - 1.9 / n) * 0.9)), top = Math.max(o, c) + rnd() * 0.35, low = Math.min(o, c) - rnd() * 0.35;
+      var x = 6 + i * 11, col = c >= o ? 'var(--up)' : 'var(--down)';
+      f.root.appendChild(svg('line', { x1: x + 3.5, x2: x + 3.5, y1: y(top), y2: y(low), stroke: col }));
+      f.root.appendChild(svg('rect', { x: x, y: y(Math.max(o, c)), width: 7, height: Math.max(1, Math.abs(y(o) - y(c))), fill: col }));
+      avg.push((x + 3.5) + ',' + y(138.4 - i * (3.4 / n) + Math.sin(i / 5) * 0.2).toFixed(1));
+      p = c;
+    }
+    f.root.appendChild(svg('polyline', { points: avg.join(' '), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 1.5 }));
+    f.root.appendChild(svg('line', { x1: 0, x2: f.w - 52, y1: y(p), y2: y(p), stroke: 'var(--accent)', 'stroke-dasharray': '3 2' }));
+    f.root.appendChild(svg('rect', { x: f.w - 50, y: y(p) - 8, width: 48, height: 16, rx: 2, fill: 'var(--accent)' }));
+    var last = label(f.w - 46, y(p) + 3.5, p.toFixed(2));
+    last.setAttribute('fill', 'var(--on-accent)');
+    last.setAttribute('font-weight', 600);
+    f.root.appendChild(last);
+  }
+  function curve() {
+    var f = frame($('curve'), 200, 'Stand-in line chart'), a = [], b = [], n = 60, va = 0, vb = 0, i;
+    var y = function (v) { return 12 + (6 - v) / 8 * (f.h - 36); }, x = function (k) { return 4 + k * (f.w - 56) / (n - 1); };
+    seed = 11;
+    grid(f, -2, 6, 48, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + '%'; });
+    for (i = 0; i < n; i++) { va += (rnd() - 0.42) * 0.5; vb += (rnd() - 0.45) * 0.35; a.push(x(i).toFixed(1) + ',' + y(va).toFixed(1)); b.push(x(i).toFixed(1) + ',' + y(vb).toFixed(1)); }
+    f.root.appendChild(svg('polyline', { points: b.join(' '), fill: 'none', stroke: 'var(--blue)', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' }));
+    f.root.appendChild(svg('polygon', { points: a.join(' ') + ' ' + x(n - 1) + ',' + (f.h - 24) + ' ' + x(0) + ',' + (f.h - 24), fill: 'var(--accent)', opacity: 0.1 }));
+    f.root.appendChild(svg('polyline', { points: a.join(' '), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2 }));
+  }
+  function donut() {
+    var host = $('donut'), root = svg('svg', { width: 150, height: 150, viewBox: '0 0 120 120', role: 'img', 'aria-label': 'Stand-in donut chart' }), at = 0, round = 2 * Math.PI * 46;
+    root.style.display = 'block';
+    root.style.margin = '0 auto';
+    [[42.2, 'var(--accent)'], [20.3, 'var(--on-accent-box)'], [17.9, 'var(--blue)'], [19.6, 'var(--dim)']].forEach(function (s) {
+      var len = s[0] / 100 * round;
+      root.appendChild(svg('circle', { cx: 60, cy: 60, r: 46, fill: 'none', stroke: s[1], 'stroke-width': 14, 'stroke-dasharray': (len - 1) + ' ' + (round - len + 1), 'stroke-dashoffset': -at, transform: 'rotate(-90 60 60)' }));
+      at += len;
+    });
+    var k = label(60, 56, 'NAV', 'middle'), v = label(60, 71, '$104.2K', 'middle');
+    v.setAttribute('fill', 'var(--text)');
+    v.setAttribute('font-size', 12);
+    root.appendChild(k);
+    root.appendChild(v);
+    host.textContent = '';
+    host.appendChild(root);
+  }
+  function bars() {
+    var f = frame($('bars'), 170, 'Stand-in bar chart'), data = [[27, 4.2, 4.4], [60.9, 33, 29.8], [130.5, 81.5, 72.9], [216, 131, 113.4]], cols = ['var(--accent)', 'var(--blue)', 'var(--up)'];
+    var base = f.h - 24, y = function (v) { return base - v / 240 * (base - 12); }, slot = (f.w - 48) / data.length;
+    [240, 120, 0].forEach(function (v) {
+      f.root.appendChild(svg('line', { x1: 40, x2: f.w, y1: y(v), y2: y(v), stroke: 'var(--line)', 'stroke-dasharray': v ? '2 3' : '' }));
+      f.root.appendChild(label(34, y(v) + 3, '$' + v + 'B', 'end'));
+    });
+    data.forEach(function (set, i) {
+      var bw = Math.min(18, slot / 5), x0 = 44 + i * slot + (slot - 3 * bw - 4) / 2;
+      set.forEach(function (v, j) { f.root.appendChild(svg('rect', { x: x0 + j * (bw + 2), y: y(v), width: bw, height: base - y(v), fill: cols[j] })); });
+      f.root.appendChild(label(x0 + 1.5 * bw + 2, f.h - 8, 'FY' + (23 + i), 'middle'));
+    });
+  }
+  function draw() { candles(); curve(); donut(); bars(); }
+  draw();
+  window.addEventListener('resize', draw);
+
+  // ---- states asked for in the address, for pictures
+  if (show === 'dialog') $('ask').click();
+  if (show === 'toast') { UI.toast('Bought 100 NVDA at 134.81.', 'ok'); UI.toast('The order was rejected: the market is closed. Try a limit order.', 'bad'); UI.toast('Order cancelled.', ''); }
+  if (show === 'pick') {
+    var box = tools.querySelector('input');
+    box.focus();
+    box.value = 'n';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  }
+  if (show === 'focus') $('go-buy').focus();
+
+  // How wide the page is against the window: the second number must not be larger than the first.
+  function measure() {
+    var root = document.documentElement;
+    $('measure').textContent = 'Window ' + root.clientWidth + ' px wide, page ' + root.scrollWidth + ' px wide. Every figure on this page is made up.';
+  }
+  window.addEventListener('load', measure);
+  window.addEventListener('resize', measure);
+})();
+</script>
+</body>
+</html>

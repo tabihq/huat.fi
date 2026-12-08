@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>A page at phone width</title>
+<!-- Shows a desk page in a 390 px wide frame and says whether it scrolls sideways: phone.html?p=trade -->
+<body style="background:#0A0B0E;color:#F3F4F6;font:13px monospace">
+<pre id="out">running…</pre>
+<script src="pages.js"></script>
+<script>
+(async function () {
+  var p = /^[a-z]+$/.exec(new URLSearchParams(location.search).get('p') || '') || ['trade'];
+  var w = await Pages.open('/_dev/' + p[0] + '?mock=1');
+  var f = document.querySelector('iframe'); f.style.width = '390px'; f.style.height = '2400px';
+  await Pages.wait(1500);
+  var d = w.document, wide = [];
+  Array.prototype.forEach.call(d.querySelectorAll('main *'), function (e) { var r = e.getBoundingClientRect(); if (r.right > 391 && r.width && wide.length < 8 && !e.closest('.dk-scroll') && !e.closest('svg')) wide.push(e.tagName + '#' + e.id + '.' + String(e.className.baseVal === undefined ? e.className : '') + ' ' + Math.round(r.right)); });
+  document.getElementById('out').textContent = 'window ' + w.innerWidth + ', page ' + d.documentElement.scrollWidth + '\n' + wide.join('\n') + '\n' + Pages.errors.join('\n');
+})();
+</script>

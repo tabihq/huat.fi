@@ -43,4 +43,13 @@ The beta copy currently wears the "huat.fi Terminal" look designed in Stitch (ne
 
 To move a beta design to the main site, copy the changed files from `src-beta/` to `src/` (leaving out the three beta-only touches: the `noindex` line and the "beta" mark in `base.html` with its style in `style.css`, and the `huat.beta.layout` names in `index.html`). Deleting `src-beta/` removes the beta pages at the next build.
 
+### The desk pages (beta only)
+
+Three beta pages work in the visitor's browser and need no server:
+
+- **Trade** and **Portfolio** are a paper trading game: play money, simulated fills, no real orders, no keys, no account. The account is kept in the browser's own storage and can be saved to a file and restored. Prices are read by the browser from Kraken's public market data; stocks and funds are priced as Kraken's share tokens, which follow the share price but are not the official exchange price. Nothing of Kraken's is stored in this repository.
+- **Research** shows company figures from SEC EDGAR. `refresh_research.py` collects them by hand, now and then, into `src-beta/research/` (one small file per company and `universe.json`, the list of tickers). The SEC asks for a contact line with each request; the script reads it when it runs from a file outside this repository or from the environment variable `SEC_IDENTITY`, and never writes it anywhere. `python refresh_research.py --check` checks the files that are there.
+
+Add `?mock=1` to a desk page's address to run it on simulated prices. The scripts are `ui.js`, `charts.js`, `market.js`, `paper.js`, `perf.js` and one `page-*.js` per page, all in `src-beta/`. Their tests are pages under `tests/`, run in a headless browser with `python tests/browser.py run`.
+
 Nothing here is investment advice. Data can be late, revised or wrong.

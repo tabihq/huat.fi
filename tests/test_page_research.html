@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Research page</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>Research page</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script src="pages.js"></script>
+<script>
+// The arithmetic against hand-worked numbers, then the real page in a frame with simulated prices and the real company files.
+window.TEST_LIMIT = 50000;
+var w, d, wait = Pages.wait;
+function $(id) { return d.getElementById(id); }
+function txt(id) { return $(id).textContent.trim(); }
+async function open(query) {
+  w = await Pages.open('/_dev/research?mock=1' + (query || '')); d = w.document;
+  for (var k = 0; k < 100 && /^Loading/.test(txt('rs-msg')); k++) await wait(50);
+  return w.__researchMath;
+}
+async function file(sym) { return (await fetch('/_src/research/' + sym + '.json')).json(); }
+
+test('the arithmetic', async function (t) {
+  var m = await open('&s=NVDA');
+  t.eq([m.margin(25, 100), m.margin(25, 0), m.margin(null, 100), m.margin(5, -10)], [25, null, null, null], 'margin');
+  t.eq([m.growth(120, 100), m.growth(120, 0), m.growth(120, -5), m.growth(undefined, 100)].map(function (x) { return x === null ? null : Math.round(x * 100) / 100; }), [20, null, null, null], 'growth');
+  t.eq([m.roe(10, 100, 60), m.roe(10, 100), m.roe(10, -20, -40), m.roe(10, 0), m.roe(null, 50, 50)], [12.5, 10, null, null, null], 'return on equity uses the average, and refuses equity that is not above zero');
+  t.eq([m.debtToEquity(50, 100), m.debtToEquity(50, 0), m.debtToEquity(50, -1), m.debtToEquity(null, 100)], [0.5, null, null, null], 'debt to equity');
+  var x = m.dupont({ ni: 10, rev: 100, assets: 220, equity: 120 }, { assets: 180, equity: 80 });
+  t.eq([x.margin, x.turnover, x.multiplier, x.roe], [10, 0.5, 2, 10], 'net margin 10% x turnover 0.5 x multiplier 2 = 10%');
+  t.eq(m.dupont({ ni: 10, rev: 100, assets: 200, equity: -5 }, null).roe, null, 'negative equity gives no return on equity');
+  var full = m.bridge({ rev: 100, cogs: 40, gp: 60, rd: 10, sga: 15, opi: 30, ni: 22 });
+  t.eq(full.map(function (s) { return [s.label, s.value, s.kind]; }), [['Revenue', 100, 'total'], ['Cost of revenue', -40, 'change'], ['Gross profit', 60, 'total'], ['Research', -10, 'change'],
+    ['Selling and admin', -15, 'change'], ['Other operating costs', -5, 'change'], ['Operating income', 30, 'total'], ['Tax and other items', -8, 'change'], ['Net income', 22, 'total']], 'the full bridge');
+  var bank = m.bridge({ rev: 100, cogs: null, gp: null, rd: null, sga: null, opi: null, ni: 30 });
+  t.eq(bank.map(function (s) { return s.value; }), [100, -70, 30], 'a bank: revenue, everything else, net income');
+  t.eq([m.bridge({ rev: null, ni: 5 }), m.bridge(null)], [[], []], 'no bridge without revenue');
+  [full, bank, m.bridge({ rev: 80, cogs: 30, gp: 50, rd: null, sga: 20, opi: 35, ni: 40 })].forEach(function (steps) {
+    var run = 0, ok = true;
+    steps.forEach(function (s) { if (s.kind === 'total') { if (run !== s.value && s !== steps[0]) ok = false; run = s.value; } else run += s.value; });
+    t.ok(ok, 'every total equals what the steps before it add up to');
+  });
+  function q(n, end, extra) { return Object.assign({ fy: 2025, fp: 'Q' + n, label: 'Q' + n + ' FY25', start: '', end: end, rev: 10 * n, ni: n, eps: n / 10, cfo: null, assets: 100 + n, equity: 50, derived: false }, extra); }
+  var doc = { annual: [{ fy: 2025, eps: 1.05 }], quarterly: [q(1, '2025-03-31'), q(2, '2025-06-30'), q(3, '2025-09-30'), q(4, '2025-12-31', { eps: null, derived: true })] };
+  var l = m.ttm(doc, 3);
+  t.eq([l.rev, l.ni, l.cfo, l.assets, l.label, l.eps], [100, 10, null, 104, '12m to Q4 FY25', 1.05], 'last 12 months: sums, null when a quarter is missing, latest balance sheet, and the year fills the fourth quarter\'s earnings per share');
+  t.eq([m.ttm(doc, 2), m.ttmAll({ quarterly: doc.quarterly.slice(0, 3) }).length], [null, 0], 'fewer than four quarters give nothing');
+  doc.quarterly[0].end = '2024-03-31';
+  t.eq(m.ttm(doc, 3), null, 'quarters with a gap are not added up');
+  t.eq([m.unitFor(2e11).word, m.unitFor(5e8).word, m.unitFor(2e6).word, m.unitFor(null).word], ['billions', 'millions', 'thousands', 'thousands'], 'the unit follows the size of the revenue');
+});
+
+test('a large company, the views and the waterfall', async function (t) {
+  var doc = await file('NVDA'), last = doc.annual[doc.annual.length - 1], F = w.HuatUI.fmt;
+  t.eq([txt('rs-sym'), txt('rs-unit'), txt('rs-src')], ['NVDA', 'USD, in billions', 'Simulated prices'], 'ready for NVDA');
+  t.eq(d.querySelector('#rs-k-rev .v').textContent, F.num(last.rev / 1e9, 1), 'the latest revenue is the file\'s figure');
+  t.ok(txt('rs-latest').indexOf(last.label) === 0 && /SEC filings, as reported/.test(txt('rs-source')), 'period and source are named');
+  t.eq($('rs-source').querySelector('a').getAttribute('href'), doc.filingsUrl, 'link to the filings');
+  t.eq(Number($('rs-c-wf').dataset.sum), last.ni, 'the waterfall ends on net income exactly');
+  t.eq(d.querySelectorAll('#rs-c-rev svg, #rs-c-wf svg, #rs-c-mar svg, #rs-c-bal svg').length, 4, 'four charts are drawn');
+  t.eq(d.querySelectorAll('#rs-kpis .card').length, 8, 'eight cards');
+  t.ok(/^\$[\d.]+[MBT]$/.test(txt('rs-cap')) && /^[\d,.]+$/.test(txt('rs-pe')), 'market value and price to earnings for a US dollar company');
+  t.eq($('rs-trade').getAttribute('href'), 'trade?s=NVDA&mock=1', 'the trade button');
+  t.eq(d.querySelectorAll('#rs-notes li').length, doc.notes.length, 'the notes of the file are shown');
+  Pages.press(w, '#rs-view', 'Quarterly');
+  var q = doc.quarterly[doc.quarterly.length - 1];
+  t.ok(txt('rs-latest').indexOf(q.label) === 0 && d.querySelector('#rs-cash thead').textContent.indexOf(q.label) >= 0, 'quarterly view shows quarters');
+  t.eq(d.querySelector('#rs-k-rev .v').textContent, F.num(q.rev / 1e9, q.rev >= 1e11 ? 1 : q.rev >= 1e10 ? 1 : 2), 'and the latest quarter\'s revenue');
+  t.ok(/\*/.test(d.querySelector('#rs-cash thead').textContent), 'a worked-out quarter is marked');
+  Pages.press(w, '#rs-view', 'Last 12');
+  var sum = doc.quarterly.slice(-4).reduce(function (a, x) { return a + x.rev; }, 0);
+  t.eq(d.querySelector('#rs-k-rev .v').textContent, F.num(sum / 1e9, 1), 'last 12 months adds up four quarters');
+  t.ok(/^12m to/.test(txt('rs-latest')), 'and says so');
+  Pages.press(w, '#rs-view', 'Annual');
+});
+
+test('a bank, a foreign filer, a fund, a coin and a wrong address', async function (t) {
+  await open('&s=JPM');
+  var gm = d.querySelector('#rs-k-gm');
+  t.eq([txt('rs-sym'), gm.querySelector('.v').textContent, gm.title], ['JPM', '—', 'Banks, brokers and insurers do not report this line.'], 'a bank shows a dash with the reason');
+  t.ok(!/NaN|Infinity|undefined|null/.test(txt('rs-body')), 'no broken numbers anywhere');
+  t.ok(Number($('rs-c-wf').dataset.sum) === (await file('JPM')).annual.slice(-1)[0].ni, 'the short bridge still adds up');
+  await open('&s=ASML');
+  t.eq([txt('rs-unit'), txt('rs-cap'), txt('rs-pe')], ['EUR, in billions', '—', '—'], 'a foreign filer: its own currency, no market value');
+  t.ok(/Figures are in EUR/.test(txt('rs-source')) && /EUR/.test($('rs-cap').title), 'and a sentence that says why');
+  var ltm = null;
+  Array.prototype.forEach.call(d.querySelectorAll('#rs-view button'), function (b) { if (/12 months/.test(b.textContent)) ltm = b; });
+  t.ok(ltm.disabled && /four quarters/.test(ltm.title), 'last 12 months is switched off when there are no quarters');
+  await open('&s=SPY');
+  t.ok($('rs-body').hidden && /^No company figures for this kind of instrument/.test(txt('rs-msg')), 'a fund has no company figures');
+  t.eq($('rs-msg').querySelector('a').getAttribute('href'), 'trade?s=SPY&mock=1', 'with a link to trade it');
+  await open('&s=BTC');
+  t.ok($('rs-body').hidden && /^No company figures/.test(txt('rs-msg')), 'nor has a coin');
+  await open('&s=ZZZZ9');
+  t.eq([txt('rs-sym'), $('rs-body').hidden], ['NVDA', false], 'an unknown ticker falls back to NVDA');
+  await open('&s=%3Cscript%3E');
+  t.eq(txt('rs-sym'), 'NVDA', 'and so does nonsense');
+  // choosing another company
+  var input = d.querySelector('#rs-pick input');
+  Pages.type(input, 'AAPL'); await wait(400);
+  input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  for (var k = 0; k < 60 && (txt('rs-sym') !== 'AAPL' || $('rs-body').hidden); k++) await wait(50);
+  t.eq([txt('rs-sym'), w.location.search], ['AAPL', '?s=AAPL&mock=1'], 'choosing a company updates the address');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
+</script>

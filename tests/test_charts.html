@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Charts</title>
+<link rel="stylesheet" href="/_src/style.css">
+<pre id="out">running…</pre>
+<div id="box" style="width:600px"></div>
+<script src="harness.js"></script>
+<script src="/_src/charts.js"></script>
+<script>
+var box = document.getElementById('box'), T = Date.UTC(2026, 11, 1);
+function clear() { box.textContent = ''; }
+test('moving averages', function (t) {
+  var cs = [1, 2, 3, 4, 5].map(function (c, i) { return { t: T + i * 60000, o: c, h: c, l: c, c: c, v: 1 }; });
+  var e = HuatCharts.ema(cs, 3);
+  t.eq(e.length, 3, 'starts once there are n candles');
+  t.near(e[2].y, 4.0625, 1e-9, 'EMA 3 of 1..5, by hand: 1, 1.5, 2.25, 3.125, 4.0625');
+  var day2 = cs.concat([{ t: T + 86400000, o: 10, h: 12, l: 8, c: 10, v: 2 }, { t: T + 86400000 + 60000, o: 10, h: 22, l: 18, c: 20, v: 2 }]);
+  var v = HuatCharts.vwap(day2);
+  t.near(v[4].y, 3, 1e-9, 'volume-weighted average of the first day');
+  t.near(v[5].y, 10, 1e-9, 'starts again on a new UTC day');
+  t.near(v[6].y, 15, 1e-9, 'and runs on: (10*2 + 20*2) / 4');
+  t.eq(HuatCharts.ema(null, 3), [], 'rubbish in, nothing out');
+});
+test('each chart draws, labels itself and shows its empty sentence', function (t) {
+  var cs = [];
+  for (var i = 0; i < 40; i++) cs.push({ t: T + i * 3600000, o: 100 + i, h: 102 + i, l: 99 + i, c: 101 + i, v: 5 });
+  clear(); var c = HuatCharts.candles(box, { candles: cs, lines: [{ y: 120, label: 'Limit' }], overlays: [{ name: 'EMA', points: HuatCharts.ema(cs, 5) }] });
+  var s = box.querySelector('svg');
+  t.eq([s.getAttribute('role'), s.getAttribute('aria-label'), s.getAttribute('width')], ['img', 'Price candles', '600'], 'candles: an image with a label, as wide as its box');
+  t.eq(box.querySelectorAll('rect[style*="--up"]').length, 80, 'forty rising candles with forty volume bars');
+  t.ok(/C 140\.00/.test(box.textContent), 'the latest candle is read out');
+  c.update({ candles: [], empty: 'No prices yet.' });
+  t.eq(box.textContent, 'No prices yet.', 'candles: empty sentence');
+  c.destroy(); t.eq(box.childNodes.length, 0, 'destroy cleans up');
+  var l = HuatCharts.line(box, { series: [{ name: 'Account', points: cs.map(function (k) { return { t: k.t, y: k.c }; }), area: true }, { name: 'Bad', points: [{ t: 'x', y: NaN }] }] });
+  t.eq([box.querySelectorAll('path').length, box.querySelector('svg').getAttribute('aria-label')], [2, 'Line chart: Account'], 'line: a line and its area; a series of rubbish is dropped');
+  box.style.width = '400px'; l.update({});
+  t.eq(box.querySelector('svg').getAttribute('width'), '400', 'follows the width');
+  box.style.width = '600px'; l.destroy();
+  HuatCharts.bars(box, { categories: ['A', 'B'], series: [{ name: 'One', values: [1, -2] }, { name: 'Two', values: [null, 3] }] });
+  t.eq(box.querySelectorAll('rect').length, 3, 'bars: one bar per number, none for a missing one');
+  clear(); HuatCharts.bars(box, { categories: ['A'], series: [{ name: 'One', values: [null] }], empty: 'No figures.' });
+  t.eq(box.textContent, 'No figures.', 'bars: empty sentence');
+  clear(); HuatCharts.waterfall(box, { steps: [{ label: 'Revenue', value: 10, kind: 'total' }, { label: 'Costs', value: -4, kind: 'change' }, { label: 'Profit', value: 6, kind: 'total' }] });
+  var r = box.querySelectorAll('rect');
+  t.eq(r.length, 3, 'waterfall: three bars');
+  t.near(parseFloat(r[1].getAttribute('y')) + parseFloat(r[1].getAttribute('height')), parseFloat(r[2].getAttribute('y')), 0.2, 'the change hangs from the first total down to the next');
+  clear(); HuatCharts.donut(box, { slices: [{ label: 'Stocks', value: 75 }, { label: 'Cash', value: 25 }, { label: 'None', value: 0 }], centerValue: '$100' });
+  t.eq(box.querySelectorAll('path').length, 2, 'donut: a slice per holding, none for zero');
+  t.ok(/Stocks75\.0%Cash25\.0%/.test(box.textContent.replace(/\s/g, '')), 'with its legend');
+  clear(); HuatCharts.donut(box, { slices: [{ label: 'Cash', value: 5 }] });
+  t.eq(box.querySelectorAll('circle').length, 1, 'a single slice is a full ring');
+  clear(); HuatCharts.donut(box, { slices: [], empty: 'Nothing held.' });
+  t.eq(box.textContent, 'Nothing held.', 'donut: empty sentence');
+  clear(); HuatCharts.spark(box, { values: [3, 2, 1] });
+  t.eq(box.querySelector('svg').getAttribute('aria-label'), 'Trend: down', 'spark');
+  clear();
+});
+</script>
+</html>

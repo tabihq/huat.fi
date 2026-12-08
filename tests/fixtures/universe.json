@@ -1,0 +1,11 @@
+{"updated":"2026-12-08","list":[
+{"sym":"AAPL","name":"Apple Inc.","cls":"stock","sector":"Technology","research":true},
+{"sym":"NVDA","name":"NVIDIA Corp","cls":"stock","sector":"Semiconductors","research":true},
+{"sym":"NVO","name":"Novo Nordisk","cls":"stock","sector":"Health care","research":false},
+{"sym":"BRK.B","name":"Berkshire Hathaway","cls":"stock","sector":"Financials","research":true},
+{"sym":"GONE","name":"No Longer Offered","cls":"stock","sector":"","research":false},
+{"sym":"SPY","name":"SPDR S&P 500 ETF","cls":"etf","sector":"Funds","research":false},
+{"sym":"QQQ","name":"Invesco QQQ (Nasdaq 100)","cls":"etf","sector":"Funds","research":false},
+{"sym":"bad sym","name":"x","cls":"stock"},
+{"sym":"AAPL","name":"Twice","cls":"stock"}
+]}

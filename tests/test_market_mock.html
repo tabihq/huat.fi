@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Simulated prices</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>Simulated prices</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script>
+window.TEST_LIMIT = 120000;
+var asked = [], realFetch = window.fetch;
+window.fetch = function (url) { asked.push(String(url)); return realFetch.apply(window, arguments); };
+window.HUAT_MARKET = { mock: true, seed: 7, universe: '/_tests/fixtures/universe.json' };
+</script>
+<script src="/_src/market.js"></script>
+<script>
+var M = HuatMarket, C = M.mockControl;
+function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+test('the simulated market is self-contained and consistent', async function (t) {
+  await M.ready;
+  t.eq([M.mock, M.status().state, M.status().text], [true, 'mock', 'Simulated prices'], 'says it is simulated');
+  t.ok(M.find('GONE') && M.find('BTC'), 'every name on the list is offered');
+  var q = await M.quote('NVDA');
+  t.ok(q.last > 0 && q.bid < q.ask && q.bid <= q.last && q.last <= q.ask && q.tradable, 'a believable quote');
+  t.ok(q.low <= q.last && q.last <= q.high && q.low <= q.open && q.open <= q.high, 'high and low hold the day');
+  var c = await M.candles('NVDA', 60);
+  t.eq(c.length, 720, '720 candles');
+  t.ok(c.every(function (k, i) { return k.l <= k.o && k.l <= k.c && k.h >= k.o && k.h >= k.c && (!i || k.t - c[i - 1].t === 3600000); }), 'each candle is consistent and they follow each other');
+  t.ok(c.slice(1).every(function (k, i) { return k.o === c[i].c; }), 'a candle opens where the one before closed');
+  t.near(c[c.length - 1].c, (await M.quote('NVDA')).last, q.last * 0.002, 'history ends at the current price');
+  var b = await M.book('NVDA', 6);
+  t.ok(b.bids.length === 6 && b.asks.length === 6 && b.bids[0].price > b.bids[5].price && b.asks[0].price < b.asks[5].price && b.bids[0].price < b.asks[0].price, 'an ordered book');
+  var tr = await M.trades('BTC', 10);
+  t.ok(tr.length === 10 && tr[0].time > tr[9].time && tr[0].time <= Date.now(), 'trades newest first');
+  t.eq(asked.filter(function (u) { return u.indexOf('kraken') >= 0; }).length, 0, 'nothing is asked of Kraken');
+  t.eq(asked.length, 1, 'the only request is the list of names');
+});
+test('tests can drive it', async function (t) {
+  C.setPrice('NVDA', 150);
+  var q = await M.quote('NVDA');
+  t.eq([q.last, q.bid, q.ask], [150, 149.97, 150.03], 'a set price holds exactly');
+  await wait(30000);
+  t.eq((await M.quote('NVDA')).last, 150, 'and stays there');
+  C.setOpen('NVDA', 120);
+  q = await M.quote('NVDA');
+  t.eq([q.open, q.change, q.changePct], [120, 30, 25], 'a set open');
+  C.setTradable('NVDA', false, 'Closed for the test.');
+  q = await M.quote('NVDA');
+  t.eq([q.tradable, q.why], [false, 'Closed for the test.'], 'a closed market');
+  t.eq((await M.book('NVDA')).bids.length, 0, 'with an empty book');
+  C.setTradable('NVDA', true);
+  var a = (await M.quote('SPY')).last;
+  C.step(6 * 3600000);
+  var b = (await M.quote('SPY')).last;
+  t.ok(a !== b, 'stepping the clock moves prices');
+  var got = [], stop = M.watch(['NVDA', 'SPY'], function (x) { got.push(x.sym + ' ' + x.last); });
+  await wait(2500);
+  t.ok(got.length >= 4 && got.indexOf('NVDA 150') >= 0, 'watchers hear about once a second');
+  stop(); var n = got.length; await wait(3000);
+  t.eq(got.length, n, 'and stop when told');
+});
+</script>
+</html>

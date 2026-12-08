@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Portfolio, by eye</title>
+<!-- The Portfolio page with a few simulated trades in it, to look at. -->
+<body style="margin:0;background:#0A0B0E">
+<script src="pages.js"></script>
+<script>
+(async function () {
+  var w = await Pages.open('/_dev/portfolio?mock=1');
+  document.querySelector('iframe').style.cssText = 'width:100vw;height:100vh;border:0';
+  var C = w.HuatMarket.mockControl, P = w.HuatPaper;
+  await P.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 900 });
+  await P.place({ sym: 'SPY', side: 'buy', type: 'market', qty: 60 });
+  await P.place({ sym: 'BTC', side: 'buy', type: 'market', qty: 0.12 });
+  C.step(5 * 3600000);
+  await Pages.wait(4000);
+  document.title = 'ready';
+})();
+</script>

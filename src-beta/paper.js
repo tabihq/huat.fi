@@ -1,0 +1,852 @@
+// HuatPaper: the paper trading account. Play money only: nothing here can place a real order, and nothing is sent anywhere.
+// The account lives in this browser's localStorage under 'huat.beta.paper.1' ('huat.beta.paper.mock' when HuatMarket.mock
+// is true, so simulated prices never touch the real paper account).
+//
+// REFERENCE
+//   HuatPaper.RULES               { startCash, fee, minOrder, maxOrder, maxOpenOrders, text: [sentences for the pages to show] }
+//   HuatPaper.persistent          false when the browser would not save the account (it then lives until the page closes)
+//   HuatPaper.account()           a copy of the account:
+//       { v: 1, id, created, startCash, cash, positions: { SYM: { qty, cost } }, orders: [Order], fills: [Fill], realized,
+//         targets: { stock, etf, crypto, cash }, checked, base }
+//       Order { id, sym, cls, side, type, qty, limit, stop, tif, placed, expires, status, filledQty, avgPrice, done, note }
+//       Fill  { id, orderId, sym, cls, side, qty, price, time, fee, how: 'live' | 'history' }
+//   HuatPaper.on(fn)              fn(account, event) after every change; returns a function that stops it.
+//       event.type: 'fill' { fill, order } | 'order' { order } | 'cancel' { order } | 'expire' { orders } | 'reset' { why }
+//                   | 'import' | 'targets' | 'sync' (another tab changed the account)
+//   HuatPaper.attach()            once per page: catches up, then matches resting orders against live quotes; returns stop
+//   HuatPaper.buyingPower()       cash minus what open buy orders have set aside             HuatPaper.buyingPower() -> 99000
+//   HuatPaper.sellable(sym)       quantity held minus what open sell orders have set aside   HuatPaper.sellable('NVDA') -> 2.5
+//   HuatPaper.maxQty(sym, side, price)   the largest quantity an order could have now      HuatPaper.maxQty('NVDA', 'buy', 180)
+//   HuatPaper.check(draft, quote) { ok, errors: [string], warnings: [string], est: { price, notional, cashAfter, qtyAfter } }
+//       draft = { sym, side: 'buy'|'sell', type: 'market'|'limit'|'stop', qty, limit, stop, tif: 'day'|'gtc'|'ioc' }
+//       quote is a HuatMarket quote, or null when there is none. No side effects.
+//   HuatPaper.place(draft)        Promise<{ ok, order, fills, errors }>   await HuatPaper.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1 })
+//   HuatPaper.cancel(id)          { ok, order, error }
+//   HuatPaper.onQuote(quote)      Fill[]: matches that symbol's resting orders against a live quote (attach() does this)
+//   HuatPaper.catchUp()           Promise<{ fills, expired, notes }>: expires day orders and matches resting orders against
+//                                 price candles for the time since account.checked
+//   HuatPaper.value(quotes)       Valuation from { SYM: Quote }:
+//       { cash, reserved, buyingPower, positionsValue, nav, startCash, totalPnl, totalPnlPct, unrealized, realized, dayPnl, dayPnlPct,
+//         rows: [{ sym, name, cls, qty, avgCost, cost, price, value, weight, pnl, pnlPct, dayPnl, stale }],
+//         byClass: { stock: { value, weight }, etf: {...}, crypto: {...}, cash: {...} }, missing: [sym] }
+//   HuatPaper.setTargets({ stock, etf, crypto, cash })   { ok, error }; percentages that add up to 100
+//   HuatPaper.reset(startCash)    wipes the account and starts a new one
+//   HuatPaper.exportText()        the account as text, for a backup      HuatPaper.importText(text) -> { ok, error }
+//   HuatPaper._use({ storage, market, now, locks })   tests only: swaps what the engine stands on and loads the account again
+//   HuatPaper._make(deps)         tests only: a second, separate engine (a second "tab"); it has _storage(key) to hand it a storage event
+//
+// WHERE THIS DEPARTS FROM THE WRITTEN CONTRACT
+//   - An order that breaks a rule is not recorded: place() answers { ok: false, errors } and the account is unchanged, so the
+//     status 'rejected' is never stored. An immediate-or-cancel limit that cannot fill is recorded as 'cancelled'.
+//   - place() and catchUp() run inside a Web Lock when the browser has one. cancel(), onQuote(), setTargets(), reset() and
+//     importText() answer at once, so they cannot wait for a lock: they re-read storage, change and save in one step instead.
+//   - A last price only fills a resting order when it differs from the last price this page saw before (a new trade), so an
+//     old trade from before the order was placed cannot fill it.
+//   - Catching up uses only candles that start after the order was placed and after 'checked', and that end before the order
+//     expires. A candle's low or high that only touches a limit does not fill it; a stop fills when touched.
+(function () {
+  'use strict';
+
+  var DAY = 86400000, MIN = 60000;
+  var SIZES = [1, 5, 15, 60, 240, 1440];
+  var CLASSES = ['stock', 'etf', 'crypto'];
+  var SYM = /^[A-Z0-9][A-Z0-9.\-]{0,11}$/;
+  var T0 = 1.5e12, T1 = 4.2e12;          // any time stamp outside 2017..2103 is not believed
+  var MAX_CLOSED = 300, MAX_FILLS = 3000, FOLD_TO = 2800, MAX_TEXT = 2000000;
+
+  var RULES = Object.freeze({
+    startCash: 100000, fee: 0, minOrder: 1, maxOrder: 10000000, maxOpenOrders: 50,
+    text: Object.freeze([
+      'This is play money. Nothing here is a real order, and no real money can be won or lost.',
+      'You start with $100,000. There are no fees.',
+      'No borrowing and no short selling: you can only spend cash you have and only sell what you hold.',
+      'Quantities can be fractions. An order must be worth at least $1 and at most $10,000,000. At most 50 orders can be open at once.',
+      'A market order fills in full at once: a buy at the ask, a sell at the bid. When the market is closed it is refused.',
+      'A limit order fills at once if the market is already at your price or better. Otherwise it waits, also while the market is closed.',
+      'A stop order waits until the price reaches your stop and then fills at the market: a buy stop sits above the ask, a sell stop below the bid.',
+      'Cash for a waiting buy and shares for a waiting sell are set aside until the order fills, ends or is cancelled.',
+      'A day order ends at 16:00 New York time on a weekday for stocks and funds, and at 00:00 UTC for crypto. Good-till-cancelled stays. Immediate-or-cancel fills at once or not at all.',
+      'Orders fill in full or not at all. Holdings use the average cost.',
+      'While no page is open nothing is matched. On your next visit, waiting orders are checked against the price history since then.',
+      'Dividends and stock splits are not applied to paper holdings.',
+      'The account is kept in this browser only. Clearing the browser data removes it, so keep a backup if it matters to you.'
+    ])
+  });
+
+  // ---- arithmetic: cash to the cent, quantities to six decimals ----
+  function r2(x) { return Math.round(x * 100 + (x >= 0 ? 1e-7 : -1e-7)) / 100; }
+  function rq(x, dp) { var m = Math.pow(10, dp === undefined ? 6 : dp); return Math.round(x * m + (x >= 0 ? 1e-7 : -1e-7)) / m; }
+  function pos(x) { return typeof x === 'number' && isFinite(x) && x > 0; }
+  function num(x, lo, hi) { return typeof x === 'number' && isFinite(x) && x >= lo && x <= hi; }
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function money(n) {
+    var s = Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (n < 0 ? '-$' : '$') + s;
+  }
+  function trimNum(n, dp) { return String(parseFloat(n.toFixed(dp === undefined ? 6 : dp))); }
+
+  // One fill applied to { cash, positions }. Gives back the realized profit or loss of a sale. Used for live fills, for
+  // folding old fills into 'base' and for nothing else, so there is one place where the average-cost sums are done.
+  function applyFill(st, f) {
+    var n = r2(f.qty * f.price), p = own(st.positions, f.sym) ? st.positions[f.sym] : null;
+    if (f.side === 'buy') {
+      if (!p) p = st.positions[f.sym] = { qty: 0, cost: 0 };
+      p.qty = rq(p.qty + f.qty);
+      p.cost = r2(p.cost + n);
+      st.cash = r2(st.cash - n);
+      return 0;
+    }
+    st.cash = r2(st.cash + n);
+    if (!p) return 0;
+    var all = f.qty >= p.qty - 1e-9;
+    var out = all ? p.cost : r2(p.cost * f.qty / p.qty);
+    p.qty = rq(p.qty - f.qty);
+    p.cost = r2(p.cost - out);
+    if (all || !(p.qty > 0)) delete st.positions[f.sym];
+    return r2(n - out);
+  }
+
+  // ---- checking stored or imported data: every field is rebuilt from scratch, anything odd makes the whole thing fail ----
+  function cleanPositions(p) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+    var keys = Object.keys(p), out = {};
+    if (keys.length > 500) return null;
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i], v = p[k];
+      if (!SYM.test(k) || !v || typeof v !== 'object' || !num(v.qty, 1e-9, 1e12) || !num(v.cost, 0, 1e13)) return null;
+      out[k] = { qty: rq(v.qty), cost: r2(v.cost) };
+    }
+    return out;
+  }
+  function oneOf(v, list) { return list.indexOf(v) >= 0; }
+  function nullOr(v, test) { return v === null || v === undefined || test(v); }
+  function isTime(v) { return num(v, T0, T1); }
+  function isId(v) { return typeof v === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(v); }
+  function cleanOrder(o) {
+    if (!o || typeof o !== 'object') return null;
+    if (!isId(o.id) || typeof o.sym !== 'string' || !SYM.test(o.sym) || !oneOf(o.cls, CLASSES)) return null;
+    if (!oneOf(o.side, ['buy', 'sell']) || !oneOf(o.type, ['market', 'limit', 'stop']) || !oneOf(o.tif, ['day', 'gtc', 'ioc'])) return null;
+    if (!oneOf(o.status, ['open', 'filled', 'cancelled', 'expired', 'rejected'])) return null;
+    if (!num(o.qty, 1e-9, 1e12) || !isTime(o.placed) || !num(o.filledQty, 0, 1e12)) return null;
+    if (!nullOr(o.limit, pos) || !nullOr(o.stop, pos) || !nullOr(o.avgPrice, pos) || !nullOr(o.expires, isTime) || !nullOr(o.done, isTime)) return null;
+    if (o.type === 'limit' && !pos(o.limit)) return null;
+    if (o.type === 'stop' && !pos(o.stop)) return null;
+    if (o.status === 'open' && o.type === 'market') return null;
+    return {
+      id: o.id, sym: o.sym, cls: o.cls, side: o.side, type: o.type, qty: rq(o.qty),
+      limit: pos(o.limit) ? o.limit : null, stop: pos(o.stop) ? o.stop : null, tif: o.tif, placed: o.placed,
+      expires: isTime(o.expires) ? o.expires : null, status: o.status, filledQty: rq(o.filledQty),
+      avgPrice: pos(o.avgPrice) ? o.avgPrice : null, done: isTime(o.done) ? o.done : null,
+      note: typeof o.note === 'string' ? o.note.slice(0, 200) : ''
+    };
+  }
+  function cleanFill(f) {
+    if (!f || typeof f !== 'object') return null;
+    if (!isId(f.id) || !isId(f.orderId) || typeof f.sym !== 'string' || !SYM.test(f.sym) || !oneOf(f.cls, CLASSES)) return null;
+    if (!oneOf(f.side, ['buy', 'sell']) || !num(f.qty, 1e-9, 1e12) || !num(f.price, 1e-12, 1e12) || !isTime(f.time)) return null;
+    if (!oneOf(f.how, ['live', 'history'])) return null;
+    return { id: f.id, orderId: f.orderId, sym: f.sym, cls: f.cls, side: f.side, qty: rq(f.qty), price: f.price, time: f.time, fee: 0, how: f.how };
+  }
+  function cleanTargets(t) {
+    if (!t || typeof t !== 'object') return null;
+    var keys = ['stock', 'etf', 'crypto', 'cash'], sum = 0, out = {};
+    for (var i = 0; i < keys.length; i++) {
+      if (!num(t[keys[i]], 0, 100)) return null;
+      out[keys[i]] = Math.round(t[keys[i]] * 100) / 100;
+      sum += out[keys[i]];
+    }
+    return Math.abs(sum - 100) <= 0.01 ? out : null;
+  }
+  // Gives { account } or { error: 'a plain sentence' }.
+  function cleanAccount(a) {
+    function bad(what) { return { error: 'This is not a usable paper account: ' + what + '.' }; }
+    if (!a || typeof a !== 'object' || Array.isArray(a)) return bad('it is not an account');
+    if (a.v !== 1) return bad('it is a version this page does not know');
+    if (!isId(a.id) || !isTime(a.created)) return bad('its id or start date is wrong');
+    if (!num(a.startCash, 100, 1e9)) return bad('its starting cash is wrong');
+    if (!num(a.cash, 0, 1e12)) return bad('its cash is not a sensible amount');
+    if (!num(a.realized, -1e12, 1e12) || !isTime(a.checked)) return bad('its totals are wrong');
+    var positions = cleanPositions(a.positions);
+    if (!positions) return bad('a holding is not valid');
+    if (!Array.isArray(a.orders) || a.orders.length > MAX_CLOSED + 100) return bad('its list of orders is wrong');
+    if (!Array.isArray(a.fills) || a.fills.length > MAX_FILLS + 100) return bad('its list of fills is wrong');
+    var orders = [], fills = [], i, open = 0, seen = {};
+    for (i = 0; i < a.orders.length; i++) {
+      var o = cleanOrder(a.orders[i]);
+      if (!o || seen[o.id]) return bad('order ' + (i + 1) + ' is not valid');
+      seen[o.id] = 1;
+      if (o.status === 'open') open++;
+      orders.push(o);
+    }
+    if (open > RULES.maxOpenOrders) return bad('it has too many open orders');
+    for (i = 0; i < a.fills.length; i++) {
+      var f = cleanFill(a.fills[i]);
+      if (!f) return bad('fill ' + (i + 1) + ' is not valid');
+      fills.push(f);
+    }
+    var targets = cleanTargets(a.targets);
+    if (!targets) return bad('its targets do not add up to 100');
+    var base = null;
+    if (a.base !== null && a.base !== undefined) {
+      var bp = a.base && typeof a.base === 'object' ? cleanPositions(a.base.positions) : null;
+      if (!bp || !isTime(a.base.time) || !num(a.base.cash, 0, 1e12)) return bad('its folded history is wrong');
+      base = { time: a.base.time, cash: r2(a.base.cash), positions: bp };
+    }
+    // What open orders have set aside must exist, or the account could spend the same dollar twice.
+    var cashHeld = 0, qtyHeld = {};
+    for (i = 0; i < orders.length; i++) {
+      if (orders[i].status !== 'open') continue;
+      if (orders[i].side === 'buy') cashHeld += reserveOf(orders[i]);
+      else qtyHeld[orders[i].sym] = (qtyHeld[orders[i].sym] || 0) + orders[i].qty;
+    }
+    if (cashHeld > a.cash + 0.005) return bad('its open orders need more cash than it has');
+    for (var s in qtyHeld) {
+      if (!own(positions, s) || qtyHeld[s] > positions[s].qty + 1e-9) return bad('an open sell order is larger than the holding');
+    }
+    return { account: {
+      v: 1, id: a.id, created: a.created, startCash: r2(a.startCash), cash: r2(a.cash), positions: positions, orders: orders,
+      fills: fills, realized: r2(a.realized), targets: targets, checked: a.checked, base: base
+    } };
+  }
+  function reserveOf(o) { return r2(o.qty * (o.type === 'stop' ? o.stop : o.limit)); }
+
+  // ---- New York closing time, for day orders on stocks and funds ----
+  var nyFmt = null;
+  function nyParts(ms) {
+    if (!nyFmt) {
+      nyFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    }
+    var o = {};
+    nyFmt.formatToParts(new Date(ms)).forEach(function (p) { if (p.type !== 'literal') o[p.type] = parseInt(p.value, 10); });
+    return o;
+  }
+  // The moment it is 16:00 in New York on the given calendar day (the day may overflow the month, Date.UTC sorts that out).
+  function nyClose(y, m, d) {
+    var guess = Date.UTC(y, m - 1, d, 21), p = nyParts(guess);
+    var wall = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    return Date.UTC(y, m - 1, d, 16) - (wall - guess);
+  }
+  function dayEnd(cls, now) {
+    if (cls === 'crypto') return (Math.floor(now / DAY) + 1) * DAY;
+    var p = nyParts(now);
+    for (var i = 0; i < 8; i++) {
+      var wd = new Date(Date.UTC(p.year, p.month - 1, p.day + i)).getUTCDay();
+      if (wd === 0 || wd === 6) continue;
+      var t = nyClose(p.year, p.month, p.day + i);
+      if (t > now) return t;
+    }
+    return now + DAY;
+  }
+
+  function make(deps) {
+    deps = deps || {};
+    var isDefault = false;
+    var acct = null, lastText = null, persistent = true, listeners = [], startNote = null, prevLast = {};
+    var catching = null;
+
+    function market() { return deps.market || window.HuatMarket || null; }
+    function now() { return deps.now ? deps.now() : Date.now(); }
+    function store() {
+      if (deps.storage) return deps.storage;
+      try { return window.localStorage; } catch (e) { return null; }
+    }
+    function key() { var m = market(); return m && m.mock ? 'huat.beta.paper.mock' : 'huat.beta.paper.1'; }
+    function newId() { return now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+    function inst(sym) {
+      var m = market();
+      try { return m && m.find ? m.find(sym) : null; } catch (e) { return null; }
+    }
+
+    function fresh(startCash) {
+      var t = now();
+      return { v: 1, id: newId(), created: t, startCash: startCash, cash: startCash, positions: {}, orders: [], fills: [], realized: 0,
+        targets: { stock: 50, etf: 20, crypto: 10, cash: 20 }, checked: t, base: null };
+    }
+    function read() {
+      var s = store();
+      try { return s ? s.getItem(key()) : null; } catch (e) { return null; }
+    }
+    function save() {
+      var text = JSON.stringify(acct), s = store();
+      try {
+        if (!s) throw new Error('no storage');
+        s.setItem(key(), text);
+        persistent = true;
+      } catch (e) { persistent = false; }
+      lastText = text;
+    }
+    // Brings the account in memory in line with storage. Gives true when it changed.
+    function reload() {
+      if (acct && !persistent) return false;       // storage refused the last save: what is in memory is the truth
+      var text = read();
+      if (acct && text === lastText) return false;
+      if (typeof text === 'string' && text.length <= MAX_TEXT) {
+        var parsed = null;
+        try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
+        var c = cleanAccount(parsed);
+        if (c.account) { acct = c.account; lastText = text; return true; }
+      }
+      if (text !== null && text !== undefined) {
+        // Unreadable or tampered: keep the text aside so nothing is lost for good, and start again.
+        try { store().setItem(key() + '.bad', String(text).slice(0, MAX_TEXT)); } catch (e) { /* nothing more to do */ }
+        startNote = 'The saved paper account could not be read, so a new one was started. The old text was kept aside.';
+      }
+      acct = fresh(RULES.startCash);
+      save();
+      return true;
+    }
+    function ensure() { if (!acct) reload(); return acct; }
+    function copy() { return JSON.parse(JSON.stringify(ensure())); }
+    function emit(events) {
+      if (!events || !events.length) return;
+      var snap = copy();
+      events.forEach(function (ev) {
+        listeners.slice().forEach(function (fn) {
+          try { fn(snap, ev); } catch (e) { /* a page's listener must not break the account */ }
+        });
+      });
+    }
+
+    // Long histories: the oldest closed orders are dropped and the oldest fills are folded into 'base'.
+    function trim() {
+      var closed = 0, i;
+      for (i = 0; i < acct.orders.length; i++) if (acct.orders[i].status !== 'open') closed++;
+      if (closed > MAX_CLOSED) {
+        var drop = closed - MAX_CLOSED;
+        acct.orders = acct.orders.filter(function (o) { return o.status === 'open' || drop-- <= 0; });
+      }
+      if (acct.fills.length > MAX_FILLS) {
+        var st = acct.base ? { cash: acct.base.cash, positions: acct.base.positions } : { cash: acct.startCash, positions: {} };
+        var cut = acct.fills.length - FOLD_TO, last = 0;
+        for (i = 0; i < cut; i++) { applyFill(st, acct.fills[i]); last = acct.fills[i].time; }
+        acct.fills = acct.fills.slice(cut);
+        acct.base = { time: last, cash: st.cash, positions: st.positions };
+      }
+    }
+
+    // Every change goes through here: re-read storage, change, save, tell the listeners.
+    function tx(fn) {
+      reload();
+      var events = [];
+      var result = fn(acct, events);
+      trim();
+      save();
+      emit(events);
+      return result;
+    }
+    function withLock(fn) {
+      var locks = own(deps, 'locks') ? deps.locks : (typeof navigator !== 'undefined' ? navigator.locks : null);
+      if (!locks || typeof locks.request !== 'function') return Promise.resolve().then(fn);
+      // A lock that is not granted within two seconds is not waited for: the work then runs without it, which is still
+      // safe because every change re-reads storage first.
+      return new Promise(function (resolve) {
+        var started = false;
+        function run() { started = true; return Promise.resolve().then(fn); }
+        var timer = setTimeout(function () { if (!started) resolve(run()); }, 2000);
+        try {
+          Promise.resolve(locks.request(key() + '.lock', function () {
+            if (started) return undefined;
+            clearTimeout(timer);
+            var p = run();
+            resolve(p);
+            return p.then(function () {}, function () {});
+          })).catch(function () { if (!started) { clearTimeout(timer); resolve(run()); } });
+        } catch (e) { if (!started) { clearTimeout(timer); resolve(run()); } }
+      });
+    }
+
+    // ---- what is set aside ----
+    function reservedCash(a, exceptId) {
+      var sum = 0;
+      a.orders.forEach(function (o) { if (o.status === 'open' && o.side === 'buy' && o.id !== exceptId) sum += reserveOf(o); });
+      return r2(sum);
+    }
+    function reservedQty(a, sym, exceptId) {
+      var sum = 0;
+      a.orders.forEach(function (o) { if (o.status === 'open' && o.side === 'sell' && o.sym === sym && o.id !== exceptId) sum += o.qty; });
+      return rq(sum);
+    }
+    function bpOf(a) { return Math.max(0, r2(a.cash - reservedCash(a))); }
+    function sellableOf(a, sym) {
+      var held = own(a.positions, sym) ? a.positions[sym].qty : 0;
+      return Math.max(0, rq(held - reservedQty(a, sym)));
+    }
+    function openCount(a) { return a.orders.filter(function (o) { return o.status === 'open'; }).length; }
+
+    // ---- the rules, in one place: check() and place() both use this ----
+    function judge(a, draft, quote) {
+      var errors = [], warnings = [], est = { price: null, notional: null, cashAfter: null, qtyAfter: null };
+      var out = { ok: false, errors: errors, warnings: warnings, est: est, plan: null };
+      draft = draft || {};
+      var sym = typeof draft.sym === 'string' ? draft.sym.trim().toUpperCase() : '';
+      if (!sym) { errors.push('Pick something to trade.'); return out; }
+      var ins = SYM.test(sym) ? inst(sym) : null;
+      if (!ins || !oneOf(ins.cls, CLASSES)) { errors.push(sym.slice(0, 12) + ' is not on the list.'); return out; }
+      sym = ins.sym;
+      var side = draft.side, type = draft.type, tif = draft.tif || 'day';
+      if (!oneOf(side, ['buy', 'sell'])) { errors.push('Choose buy or sell.'); return out; }
+      if (!oneOf(type, ['market', 'limit', 'stop'])) { errors.push('Choose market, limit or stop.'); return out; }
+      if (!oneOf(tif, ['day', 'gtc', 'ioc'])) { errors.push('Choose how long the order lasts.'); return out; }
+      var qdp = Math.max(0, Math.min(6, ins.qtyDp === undefined ? 6 : ins.qtyDp | 0));
+      var pdp = Math.max(0, Math.min(10, ins.priceDp === undefined ? 2 : ins.priceDp | 0));
+      var qty = draft.qty;
+      if (!pos(qty) || qty > 1e12) { errors.push('Enter a quantity above zero.'); return out; }
+      if (Math.abs(rq(qty, qdp) - qty) > 1e-9) {
+        errors.push(qdp ? 'A quantity of ' + sym + ' can have at most ' + qdp + ' decimals.' : sym + ' trades in whole units only.');
+        return out;
+      }
+      qty = rq(qty, qdp);
+      var limit = null, stop = null;
+      if (type === 'limit') {
+        if (!pos(draft.limit) || draft.limit > 1e12) { errors.push('Enter a limit price above zero.'); return out; }
+        limit = rq(draft.limit, pdp);
+        if (!(limit > 0)) { errors.push('That limit price is too small for ' + sym + '.'); return out; }
+      }
+      if (type === 'stop') {
+        if (!pos(draft.stop) || draft.stop > 1e12) { errors.push('Enter a stop price above zero.'); return out; }
+        stop = rq(draft.stop, pdp);
+        if (!(stop > 0)) { errors.push('That stop price is too small for ' + sym + '.'); return out; }
+        if (tif === 'ioc') { errors.push('A stop order waits for its price, so it cannot be immediate-or-cancel.'); return out; }
+      }
+      var q = quote && typeof quote === 'object' && quote.sym === sym ? quote : null;
+      var bid = q && pos(q.bid) ? q.bid : 0, ask = q && pos(q.ask) ? q.ask : 0, last = q && pos(q.last) ? q.last : 0;
+      var open = !!(q && q.tradable !== false && bid && ask);
+      var near = side === 'buy' ? ask : bid;      // the price an order fills at right now
+      var fillNow = false, price = null;
+
+      if (type === 'market') {
+        if (!open) {
+          errors.push('The market for ' + sym + ' is closed right now' + (q && typeof q.why === 'string' && q.why ? ' (' + q.why.replace(/\.$/, '') + ')' : '') + '. A limit order can wait for it to open.');
+          return out;
+        }
+        fillNow = true; price = near;
+      } else if (type === 'limit') {
+        if (open && (side === 'buy' ? limit >= ask : limit <= bid)) {
+          fillNow = true; price = near;
+          warnings.push('This limit is already ' + (side === 'buy' ? 'at or above the ask' : 'at or below the bid') + ', so it fills at once at ' + trimNum(near, pdp) + '.');
+        } else {
+          price = limit;
+          if (!open) warnings.push('The market for ' + sym + ' is closed right now. The order will wait.');
+        }
+      } else {
+        var ref = near || last;
+        if (!ref) { errors.push('There is no current price for ' + sym + ', so a stop cannot be checked.'); return out; }
+        if (side === 'buy' && !(stop > ref)) { errors.push('A buy stop must be above the current ' + (near ? 'ask' : 'price') + ' (' + trimNum(ref, pdp) + ').'); return out; }
+        if (side === 'sell' && !(stop < ref)) { errors.push('A sell stop must be below the current ' + (near ? 'bid' : 'price') + ' (' + trimNum(ref, pdp) + ').'); return out; }
+        price = stop;
+      }
+
+      var notional = r2(qty * price);
+      est.price = price; est.notional = notional;
+      if (notional < RULES.minOrder) errors.push('An order must be worth at least ' + money(RULES.minOrder) + '.');
+      if (notional > RULES.maxOrder) errors.push('An order can be worth at most ' + money(RULES.maxOrder) + '.');
+      var bp = bpOf(a), held = own(a.positions, sym) ? a.positions[sym].qty : 0;
+      if (side === 'buy') {
+        if (notional > bp) errors.push('Not enough cash: this needs ' + money(notional) + ' and ' + money(bp) + ' is free.');
+        est.cashAfter = r2(a.cash - notional); est.qtyAfter = rq(held + qty);
+      } else {
+        var can = sellableOf(a, sym);
+        if (qty > can + 1e-9) {
+          errors.push(!held ? 'You hold no ' + sym + ' to sell. Short selling is not part of the game.'
+            : can < held ? 'You can sell at most ' + trimNum(can) + ' ' + sym + ': the rest is set aside for open sell orders.'
+            : 'You can sell at most ' + trimNum(can) + ' ' + sym + '.');
+        }
+        est.cashAfter = r2(a.cash + notional); est.qtyAfter = Math.max(0, rq(held - qty));
+      }
+      var rests = !fillNow && tif !== 'ioc';
+      if (rests && openCount(a) >= RULES.maxOpenOrders) errors.push('At most ' + RULES.maxOpenOrders + ' orders can be open at once. Cancel one first.');
+      if (!fillNow && tif === 'ioc' && !errors.length) warnings.push('This cannot fill right now, so it would be cancelled at once.');
+      if (open && (ask - bid) / ask > 0.02) warnings.push('Bid and ask are far apart right now (' + ((ask - bid) / ask * 100).toFixed(1) + '%).');
+      out.ok = !errors.length;
+      out.plan = { sym: sym, cls: ins.cls, side: side, type: type, tif: tif, qty: qty, limit: limit, stop: stop, fillNow: fillNow, price: price };
+      return out;
+    }
+
+    // Fills an open order in full at a price, or cancels it when the cash or the holding is no longer there.
+    function doFill(a, o, price, time, how, events) {
+      var n = r2(o.qty * price), why = '';
+      if (!pos(price)) return null;
+      if (o.side === 'buy') {
+        if (n > r2(a.cash - reservedCash(a, o.id)) + 0.001) why = 'Cancelled: the price had moved to ' + trimNum(price, 8) + ' and there was not enough cash.';
+      } else if (o.qty > (own(a.positions, o.sym) ? a.positions[o.sym].qty : 0) + 1e-9) {
+        why = 'Cancelled: the holding was no longer there to sell.';
+      }
+      if (why) {
+        o.status = 'cancelled'; o.done = time; o.note = why;
+        events.push({ type: 'cancel', order: o });
+        return null;
+      }
+      var f = { id: newId(), orderId: o.id, sym: o.sym, cls: o.cls, side: o.side, qty: o.qty, price: price, time: time, fee: 0, how: how };
+      a.realized = r2(a.realized + applyFill(a, f));
+      a.fills.push(f);
+      o.status = 'filled'; o.filledQty = o.qty; o.avgPrice = price; o.done = time;
+      events.push({ type: 'fill', fill: f, order: o });
+      return f;
+    }
+    function expireDue(a, upTo, events) {
+      var gone = [];
+      a.orders.forEach(function (o) {
+        if (o.status === 'open' && o.expires !== null && o.expires <= upTo) {
+          o.status = 'expired'; o.done = o.expires; o.note = 'The day ended before it could fill.';
+          gone.push(o);
+        }
+      });
+      if (gone.length && events) events.push({ type: 'expire', orders: gone });
+      return gone;
+    }
+
+    function place(draft) {
+      ensure();
+      var m = market(), sym = draft && typeof draft.sym === 'string' ? draft.sym.trim().toUpperCase() : '';
+      return withLock(function () {
+        var getQuote = m && m.quote && SYM.test(sym) && inst(sym) ? Promise.resolve().then(function () { return m.quote(sym); }).catch(function () { return null; }) : Promise.resolve(null);
+        return getQuote.then(function (quote) {
+          return tx(function (a, events) {
+            expireDue(a, now(), events);
+            var j = judge(a, draft, quote);
+            if (!j.ok) return { ok: false, order: null, fills: [], errors: j.errors };
+            var p = j.plan, t = now(), fills = [];
+            var o = { id: newId(), sym: p.sym, cls: p.cls, side: p.side, type: p.type, qty: p.qty, limit: p.limit, stop: p.stop, tif: p.tif,
+              placed: t, expires: p.tif === 'day' && !p.fillNow ? dayEnd(p.cls, t) : null, status: 'open', filledQty: 0, avgPrice: null, done: null, note: '' };
+            a.orders.push(o);
+            if (p.fillNow) {
+              var f = doFill(a, o, p.price, t, 'live', events);
+              if (f) fills.push(f);
+            } else if (p.tif === 'ioc') {
+              o.status = 'cancelled'; o.done = t; o.note = 'It could not fill at once.';
+              events.push({ type: 'cancel', order: o });
+            } else {
+              events.push({ type: 'order', order: o });
+            }
+            return { ok: o.status !== 'cancelled' || p.tif === 'ioc', order: JSON.parse(JSON.stringify(o)), fills: fills, errors: [] };
+          });
+        });
+      }).catch(function () {
+        return { ok: false, order: null, fills: [], errors: ['The order could not be placed. Try again.'] };
+      });
+    }
+
+    function cancel(id) {
+      ensure();
+      return tx(function (a, events) {
+        var o = null;
+        a.orders.forEach(function (x) { if (x.id === id) o = x; });
+        if (!o) return { ok: false, order: null, error: 'That order is not in the account.' };
+        if (o.status !== 'open') return { ok: false, order: JSON.parse(JSON.stringify(o)), error: 'That order is already ' + o.status + '.' };
+        o.status = 'cancelled'; o.done = now(); o.note = 'Cancelled by you.';
+        events.push({ type: 'cancel', order: o });
+        return { ok: true, order: JSON.parse(JSON.stringify(o)), error: '' };
+      });
+    }
+
+    // Would this open order fill against this quote, and at what price? Gives 0 for no.
+    function liveMatch(o, q, fresh) {
+      var bid = pos(q.bid) ? q.bid : 0, ask = pos(q.ask) ? q.ask : 0, last = fresh && pos(q.last) ? q.last : 0;
+      if (o.type === 'limit') {
+        if (o.side === 'buy') return ask && ask <= o.limit ? ask : (last && last < o.limit ? o.limit : 0);
+        return bid && bid >= o.limit ? bid : (last && last > o.limit ? o.limit : 0);
+      }
+      if (o.type === 'stop') {
+        if (o.side === 'buy') return ((last && last >= o.stop) || (bid && bid >= o.stop)) ? ask : 0;
+        return ((last && last <= o.stop) || (ask && ask <= o.stop)) ? bid : 0;
+      }
+      return 0;
+    }
+    function onQuote(q) {
+      ensure();
+      if (!q || typeof q !== 'object' || typeof q.sym !== 'string' || !SYM.test(q.sym)) return [];
+      var sym = q.sym, had = own(prevLast, sym), fresh = had && pos(q.last) && q.last !== prevLast[sym];
+      if (pos(q.last)) prevLast[sym] = q.last;
+      if (q.tradable === false) return [];
+      var t = now();
+      function due(a) {
+        return a.orders.some(function (o) {
+          return o.status === 'open' && ((o.expires !== null && o.expires <= t) || (o.sym === sym && liveMatch(o, q, fresh)));
+        });
+      }
+      if (!due(acct)) return [];                  // the cheap look first: most quotes change nothing
+      return tx(function (a, events) {
+        var fills = [];
+        expireDue(a, t, events);
+        a.orders.slice().forEach(function (o) {
+          if (o.status !== 'open' || o.sym !== sym) return;
+          var price = liveMatch(o, q, fresh);
+          if (!price) return;
+          var f = doFill(a, o, price, t, 'live', events);
+          if (f) fills.push(f);
+        });
+        return fills;
+      });
+    }
+
+    function candleSize(gap) {
+      for (var i = 0; i < SIZES.length; i++) if (SIZES[i] * MIN * 720 >= gap) return SIZES[i];
+      return 1440;
+    }
+    function historyMatch(o, c) {
+      if (o.type === 'limit') {
+        if (o.side === 'buy') return c.o < o.limit ? c.o : (c.l < o.limit ? o.limit : 0);
+        return c.o > o.limit ? c.o : (c.h > o.limit ? o.limit : 0);
+      }
+      if (o.type === 'stop') {
+        if (o.side === 'buy') return c.o >= o.stop ? c.o : (c.h >= o.stop ? o.stop : 0);
+        return c.o <= o.stop ? c.o : (c.l <= o.stop ? o.stop : 0);
+      }
+      return 0;
+    }
+    function catchUp() {
+      ensure();
+      if (catching) return catching;
+      catching = runCatchUp().then(function (r) { catching = null; return r; }, function () {
+        catching = null;
+        return { fills: [], expired: [], notes: ['Waiting orders could not be checked against the price history. They stay open.'] };
+      });
+      return catching;
+    }
+    function runCatchUp() {
+      reload();
+      var m = market(), t = now(), from = acct.checked, gap = t - from;
+      var syms = [];
+      acct.orders.forEach(function (o) { if (o.status === 'open' && syms.indexOf(o.sym) < 0) syms.push(o.sym); });
+      // Nothing waiting, or away for less than a minute and a half: there is no price history worth asking for.
+      if (!syms.length || gap < 90000 || !m || !m.candles) {
+        return Promise.resolve(tx(function (a, events) {
+          var gone = expireDue(a, t, events);
+          if (a.checked < t) a.checked = t;
+          return { fills: [], expired: gone.map(function (o) { return o.id; }), notes: [] };
+        }));
+      }
+      var size = candleSize(gap), span = size * MIN, got = {}, chain = Promise.resolve();
+      syms.forEach(function (s) {
+        chain = chain.then(function () { return m.candles(s, size, from - span); }).then(function (list) {
+          if (!Array.isArray(list)) throw new Error('bad candles');
+          got[s] = list.filter(function (c) { return c && num(c.t, T0, T1) && pos(c.o) && pos(c.h) && pos(c.l) && pos(c.c); });
+        });
+      });
+      return chain.then(function () {
+        return withLock(function () {
+          return tx(function (a, events) {
+            var start = Math.max(from, a.checked), end = now(), fills = [], gone = [], notes = [], all = [];
+            if (gap > 720 * 1440 * MIN) notes.push('You were away longer than the price history reaches, so only the latest two years were checked.');
+            Object.keys(got).forEach(function (s) {
+              var list = got[s].filter(function (c) { return c.t >= start && c.t <= end; });
+              var first = got[s].length ? got[s][0].t : null;
+              if (first === null) notes.push('There is no price history for ' + s + ' since your last visit, so its orders were not checked.');
+              else if (first > start + span) notes.push('The price history for ' + s + ' starts later than your last visit, so the earlier part was not checked.');
+              list.forEach(function (c) { all.push({ sym: s, c: c }); });
+            });
+            all.sort(function (x, y) { return x.c.t - y.c.t || (x.sym < y.sym ? -1 : x.sym > y.sym ? 1 : 0); });
+            all.forEach(function (item) {
+              var c = item.c;
+              gone = gone.concat(expireDue(a, c.t, events));
+              a.orders.slice().forEach(function (o) {
+                if (o.status !== 'open' || o.sym !== item.sym || c.t < o.placed) return;
+                if (o.expires !== null && c.t + span > o.expires) return;
+                var price = historyMatch(o, c);
+                if (!price) return;
+                var f = doFill(a, o, price, c.t, 'history', events);
+                if (f) fills.push(f);
+              });
+            });
+            gone = gone.concat(expireDue(a, end, events));
+            if (a.checked < end) a.checked = end;
+            return { fills: fills, expired: gone.map(function (o) { return o.id; }), notes: notes };
+          });
+        });
+      });
+    }
+
+    function attach() {
+      ensure();
+      var stopped = false, stopWatch = null, watched = '';
+      function rewatch() {
+        if (stopped) return;
+        var m = market(), syms = [];
+        acct.orders.forEach(function (o) { if (o.status === 'open' && syms.indexOf(o.sym) < 0) syms.push(o.sym); });
+        syms.sort();
+        if (syms.join(',') === watched) return;
+        watched = syms.join(',');
+        if (stopWatch) { try { stopWatch(); } catch (e) { /* ignore */ } stopWatch = null; }
+        if (syms.length && m && m.watch) {
+          try { stopWatch = m.watch(syms, function (q) { try { onQuote(q); } catch (e) { /* never throw from a feed */ } }); } catch (e) { stopWatch = null; }
+        }
+      }
+      // Twice a minute: end day orders that are due and move 'checked' on while prices are arriving. If prices were
+      // missing for a while, look at the price history instead.
+      function sweep() {
+        if (stopped) return;
+        try {
+          reload();
+          var m = market(), st = m && m.status ? m.status() : null, t = now();
+          var offline = st && st.state === 'offline';
+          var hasOpen = acct.orders.some(function (o) { return o.status === 'open'; });
+          if (!hasOpen || offline) return;
+          if (t - acct.checked > 3 * MIN) { catchUp().then(rewatch); return; }
+          tx(function (a, events) { expireDue(a, t, events); a.checked = t; });
+        } catch (e) { /* never throw from a timer */ }
+      }
+      function onVisible() { if (!document.hidden) catchUp().then(rewatch); }
+      var stopOn = on(rewatch);
+      var timer = setInterval(sweep, 30000);
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+      catchUp().then(rewatch);
+      return function () {
+        stopped = true;
+        clearInterval(timer);
+        stopOn();
+        if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+        if (stopWatch) { try { stopWatch(); } catch (e) { /* ignore */ } stopWatch = null; }
+      };
+    }
+
+    function value(quotes) {
+      var a = ensure(), t = now(), dayStart = Math.floor(t / DAY) * DAY;
+      quotes = quotes && typeof quotes === 'object' ? quotes : {};
+      function usable(sym) {
+        var q = own(quotes, sym) ? quotes[sym] : null;
+        return q && pos(q.mark) ? q : null;
+      }
+      // What was held when the UTC day began, and the cash each symbol took or gave today.
+      var startQty = {}, flow = {}, firstPrice = {}, clsOf = {}, cashStart = a.cash, s;
+      for (s in a.positions) startQty[s] = a.positions[s].qty;
+      a.orders.forEach(function (o) { clsOf[o.sym] = o.cls; });
+      for (var i = a.fills.length - 1; i >= 0; i--) {
+        var f = a.fills[i];
+        clsOf[f.sym] = f.cls;
+        if (f.time < dayStart) continue;
+        var n = r2(f.qty * f.price), sign = f.side === 'buy' ? 1 : -1;
+        startQty[f.sym] = rq((startQty[f.sym] || 0) - sign * f.qty);
+        flow[f.sym] = r2((flow[f.sym] || 0) - sign * n);
+        cashStart = r2(cashStart + sign * n);
+        firstPrice[f.sym] = f.price;
+      }
+      var rows = [], missing = [], positionsValue = 0, unrealized = 0, navStart = cashStart, dayPnl = 0;
+      var byClass = { stock: { value: 0, weight: 0 }, etf: { value: 0, weight: 0 }, crypto: { value: 0, weight: 0 }, cash: { value: a.cash, weight: 0 } };
+      var syms = Object.keys(startQty).filter(function (k) { return startQty[k] > 1e-9 || own(a.positions, k); }).sort();
+      syms.forEach(function (sym) {
+        var p = own(a.positions, sym) ? a.positions[sym] : null, q = usable(sym), ins = inst(sym);
+        var sq = Math.max(0, startQty[sym] || 0);
+        var val = p ? (q ? r2(p.qty * q.mark) : p.cost) : 0;
+        // The day's starting price: the quote's open; without one, a price that makes the day's change zero.
+        var open = q && pos(q.open) ? q.open : (q ? q.mark : (firstPrice[sym] || (p && p.qty ? p.cost / p.qty : 0)));
+        var startVal = r2(sq * open);
+        var day = q || !p ? r2(val - startVal + (flow[sym] || 0)) : 0;
+        if (!q && p) startVal = r2(val + (flow[sym] || 0));      // no quote: counts for nothing in the day's change
+        navStart = r2(navStart + startVal);
+        dayPnl = r2(dayPnl + day);
+        if (!p) return;
+        var cls = ins && oneOf(ins.cls, CLASSES) ? ins.cls : (clsOf[sym] || 'stock');
+        if (!q) missing.push(sym);
+        positionsValue = r2(positionsValue + val);
+        unrealized = r2(unrealized + (val - p.cost));
+        byClass[cls].value = r2(byClass[cls].value + val);
+        rows.push({ sym: sym, name: ins && typeof ins.name === 'string' && ins.name ? ins.name : sym, cls: cls, qty: p.qty,
+          avgCost: p.cost / p.qty, cost: p.cost, price: q ? q.mark : p.cost / p.qty, value: val, weight: 0,
+          pnl: r2(val - p.cost), pnlPct: p.cost > 0 ? (val - p.cost) / p.cost * 100 : 0, dayPnl: day, stale: !q });
+      });
+      var nav = r2(a.cash + positionsValue), reserved = reservedCash(a);
+      rows.forEach(function (r) { r.weight = nav > 0 ? r.value / nav * 100 : 0; });
+      ['stock', 'etf', 'crypto', 'cash'].forEach(function (k) { byClass[k].weight = nav > 0 ? byClass[k].value / nav * 100 : 0; });
+      return {
+        cash: a.cash, reserved: reserved, buyingPower: Math.max(0, r2(a.cash - reserved)), positionsValue: positionsValue, nav: nav,
+        startCash: a.startCash, totalPnl: r2(nav - a.startCash), totalPnlPct: (nav - a.startCash) / a.startCash * 100,
+        unrealized: unrealized, realized: a.realized, dayPnl: dayPnl, dayPnlPct: navStart > 0 ? dayPnl / navStart * 100 : 0,
+        rows: rows, byClass: byClass, missing: missing
+      };
+    }
+
+    function setTargets(t) {
+      ensure();
+      var c = cleanTargets(t);
+      if (!c) return { ok: false, error: 'The four targets must be between 0 and 100 and add up to 100.' };
+      tx(function (a, events) { a.targets = c; events.push({ type: 'targets' }); });
+      return { ok: true, error: '' };
+    }
+    function reset(startCash) {
+      var cash = num(startCash, 100, 1e9) ? r2(startCash) : RULES.startCash;
+      acct = fresh(cash);
+      prevLast = {};
+      save();
+      emit([{ type: 'reset', why: 'asked' }]);
+    }
+    function exportText() {
+      return JSON.stringify({ what: 'huat.fi paper account backup', exported: now(), account: ensure() }, null, 1);
+    }
+    function importText(text) {
+      ensure();
+      if (typeof text !== 'string' || !text.trim()) return { ok: false, error: 'There is no backup text to read.' };
+      if (text.length > MAX_TEXT) return { ok: false, error: 'That text is too long to be a paper account backup.' };
+      var data;
+      try { data = JSON.parse(text); } catch (e) { return { ok: false, error: 'That text is not a paper account backup.' }; }
+      if (data && typeof data === 'object' && !Array.isArray(data) && data.account && typeof data.account === 'object') data = data.account;
+      var c = cleanAccount(data);
+      if (!c.account) return { ok: false, error: c.error };
+      acct = c.account;
+      prevLast = {};
+      trim();
+      save();
+      emit([{ type: 'import' }]);
+      return { ok: true, error: '' };
+    }
+
+    function on(fn) {
+      if (typeof fn !== 'function') return function () {};
+      listeners.push(fn);
+      ensure();
+      if (startNote) {
+        var note = startNote;
+        startNote = null;
+        Promise.resolve().then(function () { try { fn(copy(), { type: 'reset', why: 'damaged', note: note }); } catch (e) { /* ignore */ } });
+      }
+      return function () { listeners = listeners.filter(function (x) { return x !== fn; }); };
+    }
+    function storageEvent(k) {
+      if (k !== null && k !== undefined && k !== key()) return;
+      if (!acct) return;
+      try { if (reload()) emit([{ type: 'sync' }]); } catch (e) { /* never throw from an event */ }
+    }
+
+    var api = {
+      RULES: RULES,
+      account: copy, on: on, attach: attach,
+      buyingPower: function () { return bpOf(ensure()); },
+      sellable: function (sym) { return sellableOf(ensure(), String(sym || '').toUpperCase()); },
+      maxQty: function (sym, side, price) {
+        var a = ensure(), ins = inst(String(sym || '').toUpperCase());
+        if (!ins) return 0;
+        var dp = Math.max(0, Math.min(6, ins.qtyDp === undefined ? 6 : ins.qtyDp | 0)), unit = Math.pow(10, -dp);
+        if (side === 'sell') return sellableOf(a, ins.sym);
+        if (!pos(price)) return 0;
+        var bp = Math.min(bpOf(a), RULES.maxOrder), q = Math.floor(bp / price * Math.pow(10, dp) + 1e-9) / Math.pow(10, dp);
+        while (q > 0 && r2(q * price) > bp) q = rq(q - unit, dp);
+        return Math.max(0, rq(q, dp));
+      },
+      check: function (draft, quote) {
+        var j = judge(ensure(), draft, quote);
+        return { ok: j.ok, errors: j.errors, warnings: j.warnings, est: j.est };
+      },
+      place: place, cancel: cancel, onQuote: onQuote, catchUp: catchUp, value: value,
+      setTargets: setTargets, reset: reset, exportText: exportText, importText: importText,
+      _use: function (d) {
+        d = d || {};
+        ['storage', 'market', 'now', 'locks'].forEach(function (k) { if (own(d, k)) deps[k] = d[k]; });
+        acct = null; lastText = null; persistent = true; prevLast = {}; startNote = null; catching = null;
+        ensure();
+      },
+      _storage: storageEvent,
+      _dayEnd: dayEnd
+    };
+    Object.defineProperty(api, 'persistent', { get: function () { ensure(); return persistent; }, enumerable: true });
+    api._markDefault = function () {
+      if (isDefault) return;
+      isDefault = true;
+      window.addEventListener('storage', function (e) { storageEvent(e.key); });
+    };
+    return api;
+  }
+
+  var main = make({});
+  main._markDefault();
+  main._make = make;
+  window.HuatPaper = main;
+})();

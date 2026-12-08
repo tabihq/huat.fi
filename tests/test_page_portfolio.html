@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Portfolio page</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>Portfolio page</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script src="pages.js"></script>
+<script>
+// The real page in a frame, with simulated prices that the test sets. The account is the separate mock one.
+window.TEST_LIMIT = 55000;
+var w, d, wait = Pages.wait;
+function $(id) { return d.getElementById(id); }
+function txt(id) { return $(id).textContent.trim(); }
+async function answer(words) {            // presses a button of the open dialog
+  await wait(50);
+  var hit = null;
+  Array.prototype.forEach.call(d.querySelectorAll('dialog[open] button'), function (b) { if (b.textContent.trim() === words) hit = b; });
+  if (!hit) throw new Error('no dialog button "' + words + '"');
+  hit.click(); await wait(100);
+}
+async function nowValue() { return w.HuatPaper.value(await w.HuatMarket.quotes(Object.keys(w.HuatPaper.account().positions))); }
+test('first visit, then a filled account', async function (t) {
+  w = await Pages.open('/_dev/portfolio?mock=1'); d = w.document;
+  var F = w.HuatUI.fmt, P = w.HuatPaper, C = w.HuatMarket.mockControl;
+  t.ok(!$('pf-first').hidden && /\$100,000 of play money/.test(txt('pf-first')), 'a new account gets a first-run welcome');
+  t.eq([txt('pf-nav'), txt('pf-src'), $('pf-first-link').getAttribute('href')], ['$100,000.00', 'Simulated prices', 'trade?mock=1'], 'starting cash, simulated tag, link keeps mock');
+  C.setPrice('NVDA', 100); C.setPrice('SPY', 500); C.setPrice('BTC', 50000);
+  await P.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 100 });
+  await P.place({ sym: 'SPY', side: 'buy', type: 'market', qty: 20 });
+  await P.place({ sym: 'BTC', side: 'buy', type: 'market', qty: 0.1 });
+  await wait(2500);
+  var v = await nowValue();
+  t.eq(P.account().cash, 100000 - 10002 - 10002 - 5001, 'three buys at the ask');
+  t.ok($('pf-first').hidden, 'the welcome goes away');
+  t.eq([txt('pf-nav'), txt('pf-cash')], [F.money(v.nav), '$74,995.00'], 'net worth and cash match the engine');
+  t.ok(txt('pf-pnl').indexOf(F.signed(v.totalPnl)) === 0 && /Unrealised/.test(txt('pf-pnl-split')), 'profit as the engine has it');
+  var rows = d.querySelectorAll('#pf-holdings tr[data-sym]');
+  t.eq(Array.prototype.map.call(rows, function (r) { return r.dataset.sym; }), ['NVDA', 'SPY', 'BTC'], 'holdings, largest first');
+  var weights = (txt('pf-holdings').match(/\d+\.\d%/g) || []).map(parseFloat);
+  t.near(weights[0] + weights[1] + weights[2] + weights[3], 100, 0.15, 'weights with cash add up to 100');
+  t.ok(!$('pf-token-note').hidden, 'the token note shows while share tokens are held');
+  Pages.press(w, '#pf-filters', 'Crypto');
+  t.eq(d.querySelectorAll('#pf-holdings tr[data-sym]').length, 1, 'filter by class');
+  Pages.press(w, '#pf-filters', 'All');
+  d.querySelector('[data-sort="sym"]').click();
+  t.eq([d.querySelector('#pf-holdings tr[data-sym]').dataset.sym, d.querySelector('#pf-holdings th[aria-sort]').getAttribute('aria-sort')], ['BTC', 'ascending'], 'sort by a header');
+  // prices move
+  C.setPrice('NVDA', 110); await wait(2500);
+  v = await nowValue();
+  t.eq(txt('pf-nav'), F.money(v.nav), 'values follow a price');
+  t.ok(v.totalPnl > 900 && $('pf-pnl').className.indexOf('up') >= 0, 'and the gain shows as a gain');
+  // targets
+  ['stock', 'etf', 'crypto', 'cash'].forEach(function (k, i) { Pages.type($('pf-t-' + k), ['60', '20', '10', '20'][i]); });
+  d.querySelector('#pf-targets button').click();
+  t.eq([txt('pf-t-msg'), P.account().targets.stock], ['The four targets add up to 110.00. They must add up to 100.', 50], 'targets that do not add up are refused, in words');
+  ['stock', 'etf', 'crypto', 'cash'].forEach(function (k) { Pages.type($('pf-t-' + k), '25'); });
+  d.querySelector('#pf-targets button').click();
+  t.eq([txt('pf-t-msg'), P.account().targets], ['Targets saved.', { stock: 25, etf: 25, crypto: 25, cash: 25 }], 'good targets are saved');
+  // rebalance preview
+  $('pf-reb-btn').click();
+  var links = Array.prototype.map.call(d.querySelectorAll('#pf-reb a'), function (a) { return a.getAttribute('href'); });
+  t.ok(links.length >= 3 && links.every(function (h) { return /^trade\?s=[A-Z.]+&side=(buy|sell)&qty=[\d.]+&mock=1$/.test(h); }), 'suggested trades link to the ticket, filled in');
+  t.ok(/percentage points/.test(txt('pf-drift')), 'the largest drift is named');
+  // activity
+  await P.place({ sym: 'NVDA', side: 'buy', type: 'limit', qty: 1, limit: 50, tif: 'gtc' });
+  t.ok(/Open orders \(1\)/.test(txt('pf-act-tabs')), 'an open order is listed');
+  d.querySelector('#pf-activity [data-cancel]').click(); await wait(50);
+  t.ok(/Open orders \(0\)/.test(txt('pf-act-tabs')), 'and can be cancelled');
+  Pages.press(w, '#pf-act-tabs', 'Latest fills');
+  t.eq(d.querySelectorAll('#pf-activity tbody tr').length, 3, 'fills are listed');
+  // history
+  for (var k = 0; k < 100 && d.documentElement.dataset.history !== '1'; k++) await wait(100);
+  await wait(500);
+  t.ok(d.querySelector('#pf-chart svg') || /first trade|Not enough history/.test(txt('pf-chart')), 'the performance panel shows a line or says why not');
+  t.ok(/vs|%/.test(txt('pf-ret')), 'risk and return are filled in');
+});
+test('backup, start again, restore, and a tampered backup', async function (t) {
+  var P = w.HuatPaper, before = P.account(), text = P.exportText();
+  $('pf-reset').click(); await answer('Start again');
+  t.eq([P.account().fills.length, txt('pf-nav')], [0, '$100,000.00'], 'starting again wipes the account');
+  t.ok(!$('pf-first').hidden, 'and the welcome is back');
+  Pages.type($('pf-paste'), text);
+  $('pf-restore').click(); await answer('Restore');
+  t.eq(P.account(), before, 'restoring the backup gives the same account back');
+  t.eq(txt('pf-restore-msg'), 'The backup was restored.', 'and says so');
+  var bad = JSON.parse(text); bad.account.cash = -5;
+  Pages.type($('pf-paste'), JSON.stringify(bad));
+  $('pf-restore').click(); await answer('Restore');
+  t.eq(txt('pf-restore-msg'), 'This is not a usable paper account: its cash is not a sensible amount.', 'a tampered backup is refused with a sentence');
+  t.eq(P.account(), before, 'and the account is unchanged');
+  $('pf-reset').click(); await answer('Cancel');
+  t.eq(P.account(), before, 'cancelling the question changes nothing');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
+</script>
+</html>

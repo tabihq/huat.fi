@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Price feed</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>Price feed</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script src="fake_kraken.js"></script>
+<script>
+window.HUAT_MARKET = { mock: false, universe: '/_tests/fixtures/universe.json', relist: 0 };
+</script>
+<script src="/_src/market.js"></script>
+<script>
+var M = HuatMarket;
+function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+
+test('instruments: this site\'s names joined with the listing', async function (t) {
+  await M.ready;
+  var syms = M.instruments().map(function (i) { return i.sym; });
+  t.eq(syms.slice(0, 7), ['AAPL', 'BRK.B', 'NEW', 'NVDA', 'NVO', 'QQQ', 'SPY'], 'stocks by symbol, then funds; a token without a name here is still offered; GONE is not');
+  t.eq(syms[7], 'AAVE', 'then crypto');
+  t.ok(syms.indexOf('GONE') < 0 && syms.join(' ').indexOf('SPV') < 0, 'nothing that is not offered, and never an SPV pair');
+  t.eq(M.find('nvda'), { sym: 'NVDA', name: 'NVIDIA Corp', cls: 'stock', sector: 'Semiconductors', pair: 'NVDAx/USD', priceDp: 2, qtyDp: 8, research: true }, 'find, any letter case');
+  t.eq([M.find('NEW').name, M.find('NEW').priceDp, M.find('SPY').cls, M.find('BTC').pair], ['NEW', 3, 'etf', 'BTC/USD'], 'details');
+  t.eq([M.find('nope'), M.find(null), M.find('__proto__'), M.find('constructor')], [null, null, null, null], 'unknown');
+  t.eq(M.search('nv').map(function (i) { return i.sym; }), ['NVDA', 'NVO', 'QQQ'], 'search: symbols that start with it, then names that contain it');
+  t.eq(M.search('NVO')[0].sym, 'NVO', 'exact symbol first');
+  t.eq(M.search('bitcoin', 2).map(function (i) { return i.sym; }), ['BCH', 'BTC'], 'by name, with a limit');
+  t.eq([M.researchFile('BRK.B'), M.researchFile('SPY'), M.researchFile('zz')], ['research/BRK-B.json', null, null], 'research files');
+  t.ok(/include_spv=false/.test(sent[0].path) && /aclass_base=tokenized_asset/.test(sent[0].path), 'the listing is asked for without SPV pairs');
+  t.eq(M.mock, false, 'not simulated');
+});
+
+test('quotes', async function (t) {
+  sent.length = 0;
+  var qs = await M.quotes(['NVDA', 'AAPL', 'NVO', 'SPY', 'BTC', 'ETH', 'zzz']);
+  t.eq(sent.length, 2, 'one request per class');
+  t.ok(/asset_class=tokenized_asset/.test(sent[0].path) && sent[0].path.indexOf('pair=NVDAx/USD,AAPLx/USD') >= 0, 'tokens are asked for as tokens');
+  t.ok(!/asset_class/.test(sent[1].path), 'crypto is not');
+  t.ok(sent[1].at - sent[0].at >= 1100, 'requests start at least 1.1 s apart');
+  var n = qs.NVDA;
+  t.eq([n.last, n.bid, n.ask, n.open, n.high, n.low, n.vol, n.bidSize], [100.05, 100, 100.1, 98, 120, 90, 10.5, 1], 'figures');
+  t.eq([n.mark, n.change, n.tradable, n.why, n.refLabel], [100.05, 2.05, true, '', 'since 00:00 UTC'], 'mark is the midpoint; change is from the open');
+  t.near(n.changePct, 2.05 / 98 * 100, 1e-9, 'in percent');
+  t.eq([qs.AAPL.bid, qs.AAPL.mark, qs.AAPL.tradable, qs.AAPL.why], [null, 199, false, 'There is no bid right now, so the market looks closed.'], 'a zero bid is no bid; found under Kraken\'s other spelling');
+  t.eq([qs.NVO.tradable, /paused/.test(qs.NVO.why)], [false, true], 'a pair that is not online cannot trade');
+  t.eq([qs.SPY.mark, qs.SPY.tradable], [510, true], 'bid and ask over 2% apart: valued at the last price');
+  t.eq([qs.BTC.last, qs.BTC.mark], [90000, 90000.05], 'rounded to the pair\'s decimals');
+  t.eq([qs.ETH.last, qs.ETH.mark, qs.ETH.tradable], [null, null, false], 'all zeros is no market');
+  t.eq(qs.zzz, undefined, 'unknown symbols are left out');
+  sent.length = 0;
+  var both = await Promise.all([M.quote('NVDA'), M.quote('nvda')]);
+  t.eq([sent.length, both[1].last], [1, 100.05], 'the same request asked twice is sent once');
+  await M.quote('NVDA');
+  t.eq(sent.length, 1, 'and an answer two seconds young is reused');
+  var e = await t.throws(function () { return M.quote('ZZZZ'); }, 'unknown symbol');
+  t.eq([e.code, e.message], ['unknown-symbol', 'ZZZZ is not on the list.'], 'with a plain sentence and a code');
+  t.eq(sent.length, 1, 'and nothing was sent for it');
+});
+
+test('book, trades, candles', async function (t) {
+  var b = await M.book('NVDA', 5);
+  t.eq([b.bids, b.asks], [[{ price: 100, size: 3 }, { price: 99.9, size: 4 }], [{ price: 100.1, size: 2.5 }, { price: 100.2, size: 1 }]], 'book: bad rows and empty levels dropped');
+  var tr = await M.trades('NVDA');
+  t.eq(tr, [{ time: 1796700010500, price: 99.5, size: 2, side: 'sell' }, { time: 1796700000250, price: 99, size: 1.5, side: 'buy' }], 'trades newest first; a 1970 row is dropped');
+  sent.length = 0;
+  var c = await M.candles('NVDA', 60, 1796690000000);
+  t.eq(c, [{ t: 1796695200000, o: 98, h: 99.5, l: 97, c: 99, v: 10 }, { t: 1796698800000, o: 99, h: 101, l: 98.5, c: 100, v: 53.2 }], 'candles oldest first; an all-zero candle is dropped');
+  t.ok(/interval=60&since=1796690000&asset_class=tokenized_asset/.test(sent[0].path), 'asked with since in seconds');
+  var e = await t.throws(function () { return M.candles('NVDA', 7); }, 'odd candle size');
+  t.eq(e.code, 'bad-data', 'code');
+});
+
+test('failures: slow down, offline, a renamed pair', async function (t) {
+  await wait(2100);
+  var seen = [], stop = M.onStatus(function (s) { seen.push(s.state); });
+  plan.Ticker = { once: true, body: { error: ['EAPI:Rate limit exceeded'] } };
+  var e = await t.throws(function () { return M.quote('NVDA'); }, 'rate limit');
+  t.eq([e.code, M.status().state, M.status().text], ['rate', 'slow', 'Kraken, slow'], 'a slow-down answer');
+  var before = Date.now();
+  await M.quote('NVDA');
+  t.ok(Date.now() - before >= 3000, 'the next request waits longer');
+  t.eq(M.status().state, 'live', 'and live again after a good answer');
+  await wait(2100);
+  plan.Ticker = { status: 429, once: true };
+  e = await t.throws(function () { return M.quote('NVDA'); }, 'HTTP 429');
+  t.eq(e.code, 'rate', 'HTTP 429 is the same');
+  await M.quote('NVDA'); await wait(2100);
+  plan.Ticker = { fail: true };
+  e = await t.throws(function () { return M.quote('NVDA'); }, 'network down');
+  t.eq([e.code, e.message], ['offline', 'Prices cannot be reached right now.'], 'offline');
+  await wait(2100); await t.throws(function () { return M.quote('NVDA'); }, 'again');
+  t.eq(M.status().state, 'offline', 'twice in a row: offline');
+  delete plan.Ticker; await wait(2100);
+  t.eq((await M.quote('NVDA')).last, 100.05, 'the queue carries on');
+  t.eq(seen, ['slow', 'live', 'slow', 'live', 'slow', 'offline', 'live'], 'status changes are announced');
+  stop();
+  // a pair whose name stopped working is looked up again, once
+  sent.length = 0;
+  plan.Depth = { once: true, body: { error: ['EQuery:Unknown asset pair'] } };
+  var b = await M.book('NVDA', 5);
+  t.eq(sent.map(function (s) { return s.path.split('?')[0]; }), ['Depth', 'AssetPairs', 'Depth'], 'look the pair up again, then try once more');
+  t.eq(b.bids.length, 2, 'and it works');
+});
+
+</script>
+</html>

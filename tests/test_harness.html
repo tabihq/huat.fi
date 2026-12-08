@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>The test kit itself</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>The test kit itself</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script>
+test('plain checks', function (t) {
+  t.eq(1 + 1, 2, 'sum');
+  t.near(0.1 + 0.2, 0.3, 1e-9, 'floats');
+  t.eq({ a: [1, 2], b: NaN }, { a: [1, 2], b: NaN }, 'deep comparison');
+  t.ok(!(function () { try { return JSON.stringify({ a: 1 }) === JSON.stringify({ a: 2 }); } catch (e) { return true; } })(), 'different things differ');
+});
+
+test('an expected error is caught', async function (t) {
+  var e = await t.throws(function () { throw new Error('boom'); }, 'throwing');
+  t.eq(e.message, 'boom', 'the error comes back');
+  await t.throws(function () { return Promise.reject(new Error('later')); }, 'rejecting');
+});
+
+test('timers run ahead of the wall clock', async function (t) {
+  var start = Date.now();
+  await new Promise(function (r) { setTimeout(r, 5000); });
+  t.ok(Date.now() - start >= 5000, 'five seconds passed on the page clock');
+});
+
+test('browser storage works', function (t) {
+  var key = 'huat.test.harness';
+  localStorage.setItem(key, 'v');
+  t.eq(localStorage.getItem(key), 'v', 'reads back');
+  localStorage.removeItem(key);
+  t.eq(localStorage.getItem(key), null, 'and is removed again');
+});
+
+test('the beta source folder is served', async function (t) {
+  var r = await fetch('/_src/style.css');
+  t.ok(r.ok, 'style.css answers');
+});
+
+// The test browser fast-forwards the page's clock, except while a request is open. A check that needs real seconds
+// to go by (for a live price to arrive, say) asks the local preview to hold a request open for that long.
+test('real time can be made to pass', async function (t) {
+  var r = await fetch('/_wait?ms=1500');
+  t.eq(await r.text(), 'ok', 'the wait helper answers');
+});
+</script>
+</html>

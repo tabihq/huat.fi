@@ -1,2 +1,73 @@
-<h1>Equity research</h1>
-<p class="lead">Being built.</p>
+<div class="dk-grid" id="rs">
+  <section class="dk-banner dk-full" aria-label="Company">
+    <div class="dk-id"><h1 class="dk-sym" id="rs-sym">&ndash;</h1><span class="tag dk-quiet" id="rs-cls"></span><p class="dk-name" id="rs-name"></p></div>
+    <div class="dk-px"><div class="dk-last" id="rs-last">&ndash;</div><div class="dk-chg" id="rs-chg"></div></div>
+    <dl class="dk-stats">
+      <div><dt>Figures in</dt><dd id="rs-unit">&ndash;</dd></div>
+      <div><dt title="Shares outstanding from the latest filing times the token price. Approximate.">Market value, approx.</dt><dd id="rs-cap">&ndash;</dd></div>
+      <div><dt title="The token price divided by diluted earnings per share over the last four quarters. Approximate.">Price to earnings, approx.</dt><dd id="rs-pe">&ndash;</dd></div>
+      <div><dt>Latest period</dt><dd id="rs-latest">&ndash;</dd></div>
+    </dl>
+    <div class="dk-tools"><span id="rs-pick"></span><span id="rs-view"></span><a class="dk-go dk-buy rs-trade" id="rs-trade" href="trade">Trade</a><span class="tag" id="rs-src"></span></div>
+  </section>
+
+  <p class="note dk-full rs-line" id="rs-source"></p>
+  <p class="dk-msg dk-full" id="rs-msg" role="status" hidden></p>
+
+  <div class="dk-full" id="rs-body" hidden>
+    <div class="cards dk-kpis dk-8" id="rs-kpis"></div>
+    <div class="dk-grid rs-panels">
+      <section class="box dk-s6" aria-label="Revenue and earnings">
+        <div class="box-h"><b>Revenue and net income</b></div>
+        <div class="box-b dk-pad dk-low"><div class="dk-chart" id="rs-c-rev"></div></div>
+      </section>
+      <section class="box dk-s6" aria-label="From revenue to net income">
+        <div class="box-h"><b>From revenue to net income</b><span class="dim" id="rs-wf-period"></span></div>
+        <div class="box-b dk-pad dk-low"><div class="dk-chart" id="rs-c-wf"></div></div>
+      </section>
+      <section class="box dk-s6" aria-label="Margins">
+        <div class="box-h"><b>Margins, % of revenue</b></div>
+        <div class="box-b dk-pad dk-low"><div class="dk-chart" id="rs-c-mar"></div></div>
+      </section>
+      <section class="box dk-s6" aria-label="Balance sheet">
+        <div class="box-h"><b>What it owns and what it owes</b></div>
+        <div class="box-b dk-pad dk-low"><div class="dk-chart" id="rs-c-bal"></div></div>
+      </section>
+      <section class="box dk-s6" aria-label="Cash and capital">
+        <div class="box-h"><b>Cash and capital</b></div>
+        <div class="box-b dk-scroll" id="rs-cash" style="--dk-max:420px"></div>
+      </section>
+      <section class="box dk-s6" aria-label="Return on equity, taken apart">
+        <div class="box-h"><b>Return on equity, taken apart</b></div>
+        <div class="box-b dk-scroll" id="rs-dupont" style="--dk-max:420px"></div>
+        <div class="box-b dk-pad">
+          <ul class="dk-notes">
+            <li>Net margin: how much of each unit of revenue is left as profit.</li>
+            <li>Asset turnover: how much revenue each unit of assets brings in over the year.</li>
+            <li>Equity multiplier: assets divided by shareholders' money; higher means more is financed by debt and other liabilities.</li>
+            <li>The three multiplied together give the return on equity. Assets and equity are the average of the year's start and end.</li>
+          </ul>
+        </div>
+      </section>
+    </div>
+    <ul class="dk-notes rs-notes" id="rs-notes"></ul>
+  </div>
+  <p class="note dk-full">Company figures are as reported to the SEC and collected by a program, using standard accounting tags only, so some company-specific lines are missing. Companies sometimes restate figures later. Check the filing before relying on a number. Not investment advice. The price is Kraken's price for a token that follows the share, not the official stock exchange price.</p>
+</div>
+
+<style>
+.rs-line { margin: 0; }
+#rs .dk-tools { flex-wrap: wrap; max-width: 100%; }
+#rs-view { display: inline-flex; flex-wrap: wrap; max-width: 100%; }
+.rs-trade { display: inline-block; width: auto; padding: 6px 14px; text-decoration: none; }
+.rs-panels { margin-top: var(--gap); }
+.rs-notes { margin: var(--gap) 0 0; }
+#rs-cash table, #rs-dupont table { width: 100%; }
+#rs-kpis .card[title] .v { cursor: help; }
+#rs-view button[disabled] { opacity: .45; cursor: not-allowed; }
+</style>
+
+<script src="ui.js?v={{v}}"></script>
+<script src="charts.js?v={{v}}"></script>
+<script src="market.js?v={{v}}"></script>
+<script src="page-research.js?v={{v}}"></script>
