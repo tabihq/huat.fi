@@ -1,66 +1,74 @@
 <h1 class="sr">Price chart</h1>
 
-<!-- The Ticker and Compare boxes and, while the ticker is a coin, the coin's line beside them: its name, rank, average
-     price and the credit, which is the wording CoinGecko's terms ask for. coin.js fills in the line and the cards under it. -->
+<!-- The Ticker and Compare boxes and, beside them, a row of small cells that says what is being charted: for a coin
+     its price, rank and market figures (coin.js, from CoinGecko, credited in the first cell in the words CoinGecko's
+     terms ask for), for a company its key figures (company.js, from its SEC filings). facts.js draws the cells. -->
 <div class="ch-top">
   <form class="bar" id="f">
     <label>Ticker<input class="tk" id="sym" value="AAPL" autocomplete="off" spellcheck="false"></label>
     <label>Compare with<input class="tk" id="cmp" value="SPY" autocomplete="off" spellcheck="false"></label>
     <button type="submit">Show</button>
   </form>
-  <div class="cf-h" id="cf-h" role="group" aria-label="The coin being charted" hidden>
-    <a class="cf-name" id="cf-name" rel="noopener nofollow" target="_blank" title="Open this coin's page on CoinGecko"></a>
-    <span class="tag dk-quiet" id="cf-sym" hidden></span>
-    <span class="tag dk-quiet" id="cf-rank" title="Its place by market cap among all the coins CoinGecko tracks" hidden></span>
-    <span class="cf-px" id="cf-px" title="CoinGecko's price is an average over many exchanges, so it can differ a little from the exchange charted below."></span>
-    <span class="cf-by">
-      <span id="cf-age"></span>
-      <span class="tag dk-sim" id="cf-sim" hidden>Simulated figures</span>
-      <a id="cf-credit" href="https://www.coingecko.com" rel="noopener nofollow" target="_blank">Powered by CoinGecko</a>
-    </span>
+  <div class="cf" id="cf" role="group" aria-label="What is being charted" hidden>
+    <div class="cards dk-kpis cf-cards" id="cf-cards"></div>
+      <a class="card cf-go" id="cf-go" href="research" hidden>Research</a>
+    <p class="note cf-msg" id="cf-msg" role="status" hidden></p>
   </div>
 </div>
-<section class="cf" id="cf" aria-label="Coin facts" hidden>
-  <div class="cards dk-kpis dk-8" id="cf-cards"></div>
-  <p class="note cf-msg" id="cf-msg" role="status" hidden></p>
-</section>
 
 <div class="widget"><div class="tradingview-widget-container" id="tv" style="height:100%;width:100%"></div></div>
 <p class="note">Chart by <a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank">TradingView</a>. US stock prices in this free widget are delayed. Use the toolbar on the chart for the time range, log scale and indicators.
 If a ticker is not found, add its exchange, for example <code>NASDAQ:AAPL</code> or <code>LSE:SHEL</code>.
-For a coin, the figures above the chart come from <a href="https://www.coingecko.com" rel="noopener nofollow" target="_blank">CoinGecko</a> and cover all exchanges together. They follow the Ticker box, not a name changed inside the chart itself.</p>
+For a coin, the figures beside the Ticker box come from <a href="https://www.coingecko.com" rel="noopener nofollow" target="_blank">CoinGecko</a> and cover all exchanges together. For a company they are the key figures of its latest fiscal year, from its filings with the SEC: its name there opens the Research page, which has the rest. They follow the Ticker box, not a name changed inside the chart itself.</p>
 
 <style>
-/* The top row: the Ticker and Compare boxes, and beside them the coin's line (under them when the screen is narrow). */
-.ch-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 20px; margin-bottom: 12px; }
-.ch-top form.bar { margin-bottom: 0; }
-.cf-h { flex: 1 1 420px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding-bottom: 4px; }   /* level with the text in the boxes */
-.cf-h[hidden], .cf-h [hidden], .cf [hidden] { display: none; }
-/* Coin facts: a strip of figures between the top row and the chart. */
-.cf { margin-bottom: 12px; }
-.cf-name { color: var(--text); font: 600 15px/20px var(--display); text-decoration: none; }
-a.cf-name[href]:hover { color: var(--accent); }
-.cf-px { color: var(--dim); font-size: 12px; line-height: 16px; }
-.cf-px b { color: var(--text); font: 500 12px/16px var(--mono); }
-.cf-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-left: auto; color: var(--dim); font: 500 11px/14px var(--mono); }
-.cf-by a { font: 400 14px/20px var(--ui); }   /* CoinGecko asks for its credit in text of size 10 or larger: do not shrink it */
-.cf-moves { grid-column: span 2; }
+/* The top row: the Ticker and Compare boxes and, beside them, the facts cells (under them when the screen is narrow). */
+.ch-top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; margin-bottom: 12px; }
+.ch-top form.bar { min-width: 0; min-height: 50px; margin-bottom: 0; }   /* as tall as a cell, the boxes at its foot: level with the first row of cells */
+.cf { flex: 1 1 572px; min-width: 0; display: flex; align-items: flex-start; gap: 4px; }   /* beside the boxes while four cells fit there */
+.cf[hidden], .cf [hidden] { display: none; }
+/* The cells are smaller than the cards elsewhere, about as tall as the boxes beside them, and nothing in them wraps:
+   the row keeps its height whatever the figures are. */
+.cf-cards, .cf-msg { flex: 1 1 0; min-width: 0; }
+.cards.cf-cards { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.cf[data-kind="company"] .cards.cf-cards { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }   /* a company's cells hold shorter texts: that leaves room for the button on a 1920 px screen */
+a.cf-go { flex: none; display: flex; align-items: center; box-sizing: border-box; height: 50px; padding: 0 10px; color: var(--accent); font: 600 12px/16px var(--ui); text-decoration: none; white-space: nowrap; }   /* ends the row: opens the same name on another page */
+a.cf-go:hover { border-color: var(--accent); }
+@media (max-width: 700px) { .cf { flex-wrap: wrap; } a.cf-go { flex: 1 1 100%; height: 32px; justify-content: center; } }
+.cf-cards .card { gap: 0; padding: 2px 6px; }
+.cf-cards .card .k { font-size: 10px; line-height: 13px; }
+.cf-cards .card .v { font: 600 15px/18px var(--mono); }
+.cf-cards .card .s { line-height: 13px; }
+.cf-cards .card .k, .cf-cards .card .v, .cf-cards .card .s, .cf-what, .cf-fig { overflow: hidden; overflow-wrap: normal; text-overflow: ellipsis; white-space: nowrap; }
+.cf-id, .cf-moves { grid-column: span 2; }
+.cf-id .k, .cf-id .v { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cf-id .v { align-items: center; height: 18px; }   /* the credit or the tag beside the price must not make this line taller */
+.cf-what, .cf-fig { min-width: 0; }
+.cf-name { color: var(--text); text-decoration: none; }
+a.cf-name:hover { color: var(--accent); }
+.cf-tag::before { content: "\00a0\00b7\00a0"; }
+.cf-age, .cf-credit, .cf-id .tag { flex: none; }
+.cf-id .tag { padding-top: 1px; padding-bottom: 1px; }
+.cf-credit { font: 400 14px/18px var(--ui); }   /* CoinGecko asks for its credit in text of size 10 or larger: do not shrink it */
 .cf-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; font-variant-numeric: tabular-nums; }
-.cf-row span { display: block; color: var(--dim); font: 500 11px/14px var(--mono); text-transform: uppercase; }
-.cf-row b { display: block; font: 600 13px/20px var(--mono); }
-.cf-msg { margin: 0; }
-/* The chart gives up the height the coin facts take (coin.js measures it), so the page still fits the screen. */
-body.wide .widget { height: max(460px, calc(100vh - 230px - var(--cf-h, 0px))); }
+.cf-row span { display: block; color: var(--dim); font: 500 10px/13px var(--mono); text-transform: uppercase; }
+.cf-row b { display: block; font: 600 13px/18px var(--mono); }
+.cf-msg { margin: 0; padding-bottom: 6px; }
+/* The chart gives up the height the cells add to the top row (facts.js measures it), so the page still fits the screen. */
+body.wide .widget { height: max(460px, calc(100vh - 235px - var(--cf-h, 0px))); }
 </style>
 
 <script src="ui.js?v={{v}}"></script>
+<script src="facts.js?v={{v}}"></script>
 <script src="coin.js?v={{v}}"></script>
+<script src="page-research.js?v={{v}}"></script>
+<script src="company.js?v={{v}}"></script>
 <script>
 (function () {
   const box = document.getElementById('tv'), sym = document.getElementById('sym'), cmp = document.getElementById('cmp');
   const clean = s => s.trim().toUpperCase().replace(/[^A-Z0-9:._!-]/g, '').slice(0, 30);
   const q = new URLSearchParams(location.search);
-  // A test page (mock=1 in the address) loads nothing from outside: no chart, and made-up coin facts. &tape=1 brings the live parts back.
+  // A test page (mock=1 in the address) loads nothing from outside: no chart, and made-up coin facts (company figures are the site's own files). &tape=1 brings the live parts back.
   const mock = q.get('mock') === '1', live = !mock || q.get('tape') === '1';
   function load() {
     const s = clean(sym.value) || 'AAPL', c = clean(cmp.value);
@@ -79,7 +87,8 @@ body.wide .widget { height: max(460px, calc(100vh - 230px - var(--cf-h, 0px))); 
       box.appendChild(tag);
     }
     history.replaceState(null, '', '?t=' + encodeURIComponent(s) + (c ? '&c=' + encodeURIComponent(c) : '') + (mock ? '&mock=1' : '') + (mock && live ? '&tape=1' : ''));
-    return window.HuatCoin ? window.HuatCoin.show(s) : Promise.resolve();   // the coin facts, when the ticker is a coin
+    // the cells beside the boxes: a coin's facts, a company's key figures, or neither (each of the two hides its own)
+    return Promise.all([window.HuatCoin, window.HuatCompany].map(kind => kind ? kind.show(s) : null));
   }
   if (q.get('t')) { sym.value = clean(q.get('t')); cmp.value = clean(q.get('c') || ''); }
   window.HuatTapeShow = function (name) { sym.value = clean(name); load(); var n = document.getElementById('tape-note'); if (n) n.remove(); };   // a name clicked in the price tape

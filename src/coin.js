@@ -1,9 +1,10 @@
-// Coin facts on the Chart page. When the name being charted is a coin, a strip of figures sits above the chart:
-// market value, fully diluted value, trading volume, supply, the all-time high and low, and how the price has moved.
+// Coin facts on the Price chart page. When the name being charted is a coin, the cells beside the Ticker box give
+// its average price and rank, market value, fully diluted value, trading volume, supply, the all-time high and low,
+// and how the price has moved. facts.js draws the cells.
 //
 // The figures are read by the visitor's browser from CoinGecko's free public API: no key, no account, and nothing of
 // CoinGecko's is kept in this repository. CoinGecko's terms ask for the credit "Powered by CoinGecko" beside its data,
-// in text of size 10 or larger: it is at the end of the coin's line (chart.html) and has to stay there. Requests are
+// in text of size 10 or larger: it is in the first cell, beside the price (.cf-credit in chart.html), and has to stay there. Requests are
 // kept few, because the free service allows a network only a handful a minute: one when a coin is shown, which
 // brings the coins of the price tape along, then one every two minutes while the page is in view. Answers are kept
 // in the browser tab, so turning pages or going back to a coin asks nothing new. The value of all coins together,
@@ -12,13 +13,13 @@
 // A page with mock=1 in its address (the tests) contacts nobody: it shows made-up figures, marked as simulated.
 //
 //   HuatCoin.coinOf('COINBASE:BTCUSD')   'BTC', or '' when the name is not a coin
-//   HuatCoin.facts(coin, total)          what the strip says for one coin as CoinGecko answers it, as plain text
-//   HuatCoin.show('COINBASE:BTCUSD')     shows the strip for this name, or hides it; a promise that settles when done
+//   HuatCoin.facts(coin, total)          what the cells say for one coin as CoinGecko answers it, as plain text
+//   HuatCoin.show('COINBASE:BTCUSD')     shows the cells for this name, or hides them; a promise that settles when done
 //   HuatCoin.mock                        true when the figures are made up
 (function () {
   'use strict';
   var F = window.HuatUI && window.HuatUI.fmt;
-  if (!F) return;                                   // ui.js is loaded before this file
+  if (!F) return;                                   // ui.js and facts.js are loaded before this file
   var API = 'https://api.coingecko.com/api/v3';
   var mock = /(^|[?&])mock=1(&|$)/.test(String(location.search));
 
@@ -77,7 +78,7 @@
   function day(iso) { var ms = Date.parse(String(iso || '')); return isNum(ms) ? F.date(ms) : ''; }
   function first() { for (var i = 0; i < arguments.length; i++) if (isNum(arguments[i])) return arguments[i]; return null; }
 
-  // What the strip says for one coin. c: a coin as CoinGecko's /coins/markets answers it ({} gives the empty frame).
+  // What the cells say for one coin. c: a coin as CoinGecko's /coins/markets answers it ({} gives the empty frame).
   // total: the value of all coins together in dollars, when known.
   function facts(c, total) {
     c = c && typeof c === 'object' ? c : {};
@@ -89,12 +90,15 @@
     var moves = [['24h', first(c.price_change_percentage_24h_in_currency, c.price_change_percentage_24h)], ['7d', c.price_change_percentage_7d_in_currency],
       ['30d', c.price_change_percentage_30d_in_currency], ['1y', c.price_change_percentage_1y_in_currency]];
     var asOf = Date.parse(String(c.last_updated || ''));
+    var px = pos(c.current_price), lo = pos(c.low_24h), hi = pos(c.high_24h);
+    if (px && lo && px < lo) lo = px;               // CoinGecko refreshes the day's range less often than the price, and the
+    if (px && hi && px > hi) hi = px;               // newest price is itself one of the last 24 hours' prices, so it widens the range
     return {
       id: typeof c.id === 'string' ? c.id : '', name: String(c.name || '').slice(0, 60), sym: sym,
       link: typeof c.id === 'string' && c.id ? 'https://www.coingecko.com/en/coins/' + encodeURIComponent(c.id) : '',
       rank: rank ? 'Rank #' + F.num(rank) : '',     // by market cap, among all the coins CoinGecko tracks
       price: usd(c.current_price),
-      range: pos(c.low_24h) && pos(c.high_24h) ? usd(c.low_24h) + ' \u2013 ' + usd(c.high_24h) : '',
+      range: lo && hi ? usd(lo) + ' \u2013 ' + usd(hi) : '',
       asOf: isNum(asOf) ? asOf : null,
       cards: [
         { k: 'Market cap', v: F.compactMoney(cap), s: cap && pos(total) ? part(cap, total) + ' of all crypto' : '',
@@ -128,7 +132,7 @@
 
   // ---- what CoinGecko last said, kept in this browser tab only (sessionStorage), so that turning pages or going
   // back to a coin asks nothing new. An answer is used as it is for two minutes. When CoinGecko cannot be reached, an
-  // answer up to an hour old is still shown, with its time. Only the fields the strip uses are kept, and made-up
+  // answer up to an hour old is still shown, with its time. Only the fields the cells use are kept, and made-up
   // figures never are.
   var STORE = 'huat.coin.1', FRESH = 120000, KEEP = 3600000, TOTAL_AGE = 600000, RETRY = 60000, AFTER_ERROR = 300000, PATIENCE = 12000;
   var FIELDS = ['id', 'symbol', 'name', 'current_price', 'market_cap', 'market_cap_rank', 'fully_diluted_valuation', 'total_volume', 'high_24h', 'low_24h',
@@ -210,61 +214,29 @@
     return got;
   }
 
-  // ---- the coin's line and the strip of cards
+  // ---- the cells beside the Ticker box (facts.js draws them)
+  var S = window.HuatFacts;
   var now = null, turn = 0;   // now: { base, coin, total, tried, wait, none, failed, fails }; turn: an answer to an older question is not drawn
-  function $(id) { return document.getElementById(id); }
-  function h(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
-  function fill(node, kids) { while (node.firstChild) node.removeChild(node.firstChild); kids.forEach(function (k) { node.appendChild(k); }); }
-  // The chart gives up the height the coin facts take (chart.html), so the page still fits the screen: the strip
-  // of cards with the 12 px under it and, on a narrow screen, the coin's line where it has wrapped under the boxes.
-  function size() {
-    var box = $('cf'), main = document.querySelector('main'), top = document.querySelector('.ch-top'), form = $('f');
-    var extra = (box && !box.hidden ? box.offsetHeight + 12 : 0) + (top && form ? Math.max(0, top.offsetHeight - form.offsetHeight) : 0);
-    if (main) main.style.setProperty('--cf-h', extra + 'px');
-  }
-  function card(c) {
-    var d = h('div', 'card');
-    d.title = c.title;
-    var v = h('div', 'v', c.v);
-    if (c.n) { v.appendChild(document.createTextNode(' ')); v.appendChild(h('small', '', c.n)); }   // a small note beside the figure
-    fill(d, [h('div', 'k', c.k), v, h('div', 's', c.s || '\u00a0')]);
-    return d;
-  }
-  function movesCard(list) {
-    var d = h('div', 'card cf-moves'), row = h('div', 'cf-row');
-    d.title = 'How the average price has moved over the last 24 hours, 7 days, 30 days and year.';
-    fill(row, list.map(function (m) { var cell = h('div'); fill(cell, [h('span', '', m.k), h('b', m.tone, m.v)]); return cell; }));
-    fill(d, [h('div', 'k', 'Price change'), row]);
-    return d;
-  }
   var SORRY = 'The coin facts could not be loaded just now: CoinGecko did not answer, most likely because it limits how often one network may ask. They are tried again shortly.';
+  var ABOUT = 'CoinGecko\u2019s price is an average over many exchanges, so it can differ a little from the exchange charted below. The rank is the coin\u2019s place by market cap among all the coins CoinGecko tracks.';
   function draw() {
-    var box = $('cf');
-    if (!box || !$('cf-h') || !now) return;
-    var name = $('cf-name'), tag = $('cf-sym'), rank = $('cf-rank'), px = $('cf-px'), age = $('cf-age'), cards = $('cf-cards'), msg = $('cf-msg');
-    var f = now.coin ? facts(now.coin, now.total) : null, note = f ? '' : now.none ? 'none' : now.failed ? 'failed' : '';
-    box.hidden = false;
-    $('cf-h').hidden = false;
-    name.textContent = f && f.name ? f.name : now.base;
-    if (f && f.link) name.setAttribute('href', f.link); else name.removeAttribute('href');
-    tag.textContent = f && f.sym && f.sym !== name.textContent.toUpperCase() ? f.sym : '';
-    tag.hidden = !tag.textContent;
-    rank.textContent = f ? f.rank : '';
-    rank.hidden = !rank.textContent;
-    if (f) {
-      var bits = [document.createTextNode('Average price '), h('b', '', f.price)];
-      if (f.range) bits.push(document.createTextNode(' \u00b7 24h range '), h('b', '', f.range));
-      fill(px, bits);
-    } else px.textContent = note ? '' : 'Loading the coin facts\u2026';
-    age.textContent = f && f.asOf ? 'as of ' + F.time(f.asOf).slice(0, 5) + (now.failed ? ', not refreshed' : '') : '';
-    age.title = now.failed && f ? SORRY : 'The time of CoinGecko\u2019s figures, on your clock';
-    $('cf-sim').hidden = !mock;
-    $('cf-credit').hidden = mock;                    // made-up figures are not CoinGecko's
-    cards.hidden = !!note;
-    if (!note) { var shown = f || facts({}, null); fill(cards, shown.cards.map(card).concat([movesCard(shown.moves)])); }
-    msg.hidden = !note;
-    msg.textContent = note === 'none' ? 'CoinGecko lists no coin with the letters ' + now.base + ', so there are no coin facts for this chart.' : note ? SORRY : '';
-    size();
+    if (!now || !S) return;
+    var f = now.coin ? facts(now.coin, now.total) : null;
+    if (!f && (now.none || now.failed)) {
+      S.show('coin', { message: now.none ? 'CoinGecko lists no coin with the letters ' + now.base + ', so there are no coin facts for this chart.' : SORRY });
+      return;
+    }
+    var shown = f || facts({}, null), late = !!f && now.failed, at = f && f.asOf ? F.time(f.asOf).slice(0, 5) : '';
+    S.show('coin', {
+      head: {
+        name: f && f.name ? f.name : now.base, href: f ? f.link : '', hrefTitle: 'Open this coin\u2019s page on CoinGecko', outside: true, tag: f ? f.rank : '',
+        fresh: at ? 'as of ' + at + (late ? ', not refreshed' : '') : '', freshTitle: late ? SORRY : 'The time of CoinGecko\u2019s figures, on your clock',
+        v: f ? f.price : F.dash, s: f ? 'average price' + (f.range ? ' \u00b7 24h ' + f.range : '') : 'Loading the coin facts\u2026',
+        credit: { text: 'Powered by CoinGecko', href: 'https://www.coingecko.com' }, sim: mock, title: ABOUT   // the credit in the words CoinGecko's terms ask for
+      },
+      cells: shown.cards,                              // the empty frame at first, so the chart does not jump when the figures arrive
+      moves: { label: 'Price change', title: 'How the average price has moved over the last 24 hours, 7 days, 30 days and year.', list: shown.moves }
+    });
   }
   function missed(cur) { cur.failed = true; cur.wait = cur.fails++ ? AFTER_ERROR : RETRY; }   // asked once more after a minute, then every five
   function load() {
@@ -284,29 +256,19 @@
     });
   }
   function show(tv) {
-    var base = coinOf(tv), box = $('cf');
-    if (!box || !$('cf-h')) return Promise.resolve();
-    if (!base) { now = null; turn++; box.hidden = true; $('cf-h').hidden = true; size(); return Promise.resolve(); }
+    var base = coinOf(tv);
+    if (!S || !document.getElementById('cf')) return Promise.resolve();   // a page without the cells
+    if (!base) { now = null; turn++; S.hide('coin'); return Promise.resolve(); }
     if (now && now.base === base) return Promise.resolve();   // the same coin on another exchange: nothing new to ask
     var last = known(base), total = totalKept();
     turn++;                                          // an answer still on its way for the coin before is kept but not drawn
     now = { base: base, coin: last ? last.c : null, total: mock ? MOCK_TOTAL : total ? total.usd : null, tried: last ? last.at : 0, wait: FRESH, none: false, failed: false, fails: 0 };
-    draw();                                          // at once: the last figures if there are any, else the empty frame, so the chart does not jump later
+    draw();                                          // at once: the last figures if there are any, else the empty frame
     return last && Date.now() - last.at < FRESH ? Promise.resolve() : load();
   }
   function due() { return now && !mock && !document.hidden && Date.now() - now.tried >= now.wait; }
   setInterval(function () { if (due()) load(); }, 15000);
   document.addEventListener('visibilitychange', function () { if (due()) load(); });
-  // The height the facts take changes when the window is resized (the cards wrap) and once the typefaces have arrived.
-  if (typeof ResizeObserver === 'function') {
-    document.addEventListener('DOMContentLoaded', function () {
-      var watch = new ResizeObserver(function () { size(); });
-      [$('cf'), document.querySelector('.ch-top')].forEach(function (el) { if (el) watch.observe(el); });
-    });
-  }
-  window.addEventListener('resize', size);
-  window.addEventListener('load', size);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(size);
 
   window.HuatCoin = Object.freeze({ coinOf: coinOf, facts: facts, show: show, mock: mock });
 })();

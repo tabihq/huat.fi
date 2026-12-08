@@ -2,6 +2,8 @@
 // (research/TICKER.json, written by refresh_research.py). The figures do not need prices: the page works when the
 // price source cannot be reached. All arithmetic is in the small functions at the top, which give null, never NaN
 // or Infinity, when something is missing.
+// The Price chart page loads this file too, for that arithmetic and the eight key figures only (company.js): without
+// the Research page's own parts on the page, everything after them is skipped.
 (function () {
   'use strict';
 
@@ -89,7 +91,65 @@
     var a = Math.abs(num(amount) ? amount : 0);
     return a >= 1e10 ? { div: 1e9, word: 'billions', letter: 'B' } : a >= 1e7 ? { div: 1e6, word: 'millions', letter: 'M' } : { div: 1e3, word: 'thousands', letter: 'K' };
   }
-  window.__researchMath = { ratio: ratio, margin: margin, growth: growth, diff: diff, roe: roe, debtToEquity: debtToEquity, dupont: dupont, bridge: bridge, ttm: ttm, ttmAll: ttmAll, quarterEps: quarterEps, unitFor: unitFor };
+
+  // ---------------------------------------------------------------- figures as text
+  // HuatUI.fmt is looked up when a function runs, so this part also works on a page that loads this file only for
+  // its arithmetic and the key figures: the Price chart page, through company.js.
+  function fmt() { return window.HuatUI.fmt; }
+  var MISSING = 'The filings do not give this figure under a standard tag.';
+  // An amount in the unit unitFor() chose: $28.4B, or EUR 28.4B for another currency.
+  function money(v, unit, currency) {
+    var F = fmt();
+    if (!num(v)) return F.dash;
+    if (v === 0) return '0';
+    var a = Math.abs(v) / unit.div;
+    var body = F.num(a, a >= 100 ? (unit.div === 1e9 ? 1 : 0) : a >= 10 ? 1 : 2) + unit.letter;
+    return (v < 0 ? '-' : '') + (currency === 'USD' ? '$' + body : currency + ' ' + body);
+  }
+  function pctText(v, dp) { var F = fmt(); return num(v) ? F.num(v, dp === undefined ? 1 : dp) + '%' : F.dash; }
+  function pts(v) { return num(v) ? fmt().signed(v, 1) + ' pts' : ''; }
+  function isBank(doc) { return /^6[0-4]/.test(String(doc.sic || '')); }
+  function valid(doc, sym) {             // the file is this site's own, but it is still checked before it is drawn
+    function periods(list) {
+      return Array.isArray(list) && list.every(function (p) {
+        return p && typeof p === 'object' && typeof p.label === 'string' && /^\d{4}-\d\d-\d\d$/.test(String(p.end)) && typeof p.start === 'string' &&
+          FLOWS.concat(LEVELS, ['eps', 'sharesDil']).every(function (k) { return p[k] === null || num(p[k]); });
+      });
+    }
+    return !!doc && typeof doc === 'object' && doc.sym === sym && typeof doc.name === 'string' && /^[A-Z]{3}$/.test(String(doc.currency)) &&
+      periods(doc.annual) && periods(doc.quarterly) && doc.annual.length > 0 && Array.isArray(doc.notes);
+  }
+  function why(key, p, doc) {
+    if (isBank(doc) && /^(cogs|gp|gm|inv|assetsCur|capex|fcf|opi|debt|de)$/.test(key)) return 'Banks, brokers and insurers do not report this line.';
+    if ((key === 'roe' || key === 'de') && num(p.equity) && p.equity <= 0) return 'Shareholders\' equity is zero or negative, so the ratio means nothing.';
+    if (key === 'eps' && p.derived) return 'This quarter is worked out from the annual figure, which gives no earnings per share for it.';
+    return MISSING;
+  }
+  // The eight key figures of period p, each with its change on b, the same period a year before ({} when there is
+  // none). opt: { unit: what unitFor() gave, quarterly: true when p is a single quarter }. Gives
+  // [{ id, label, value, change, tone, why }]: change is '' when it cannot be worked out, tone is the number whose
+  // sign colours it, and why says what is behind a missing value. The Research page and the Price chart page both
+  // draw their cards from this, so the two always agree.
+  function keyFigures(doc, p, b, opt) {
+    var F = fmt(), yearly = opt.quarterly ? 4 : 1, cur = doc.currency, unit = opt.unit, vs = b.label ? ' vs ' + b.label : '';
+    var gm = margin(p.gp, p.rev), nm = margin(p.ni, p.rev), r = roe(num(p.ni) ? p.ni * yearly : null, p.equity, b.equity), de = debtToEquity(p.debt, p.equity);
+    var bGm = margin(b.gp, b.rev), bNm = margin(b.ni, b.rev), bRoe = roe(num(b.ni) ? b.ni * yearly : null, b.equity, undefined), deChange = diff(de, debtToEquity(b.debt, b.equity));
+    function g(now, before) { var x = growth(now, before); return num(x) ? F.pct(x, 1) + vs : ''; }
+    function gp(now, before) { var x = diff(now, before); return num(x) ? pts(x) + vs : ''; }
+    function one(id, label, value, change, tone, key) { return { id: id, label: label, value: value, change: change, tone: tone, why: why(key || id, p, doc) }; }
+    return [
+      one('rev', 'Revenue', money(p.rev, unit, cur), g(p.rev, b.rev), growth(p.rev, b.rev)),
+      one('gm', 'Gross margin', pctText(gm), gp(gm, bGm), diff(gm, bGm)),
+      one('opi', 'Operating income', money(p.opi, unit, cur), g(p.opi, b.opi), growth(p.opi, b.opi)),
+      one('nm', 'Net margin', pctText(nm), gp(nm, bNm), diff(nm, bNm), 'ni'),
+      one('eps', 'Earnings per share, diluted', num(p.eps) ? F.num(p.eps, 2) : F.dash, g(p.eps, b.eps), growth(p.eps, b.eps)),
+      one('roe', opt.quarterly ? 'Return on equity, yearly rate' : 'Return on equity', pctText(r), gp(r, bRoe), diff(r, bRoe)),
+      one('fcf', 'Free cash flow', money(p.fcf, unit, cur), g(p.fcf, b.fcf), growth(p.fcf, b.fcf)),
+      one('de', 'Debt to equity', num(de) ? F.num(de, 2) + 'x' : F.dash, num(deChange) ? F.signed(deChange, 2) + vs : '', 0)
+    ];
+  }
+  window.__researchMath = { ratio: ratio, margin: margin, growth: growth, diff: diff, roe: roe, debtToEquity: debtToEquity, dupont: dupont, bridge: bridge, ttm: ttm, ttmAll: ttmAll, quarterEps: quarterEps, unitFor: unitFor,
+    money: money, isBank: isBank, valid: valid, keyFigures: keyFigures };
 
   // ---------------------------------------------------------------- the page
   var U = window.HuatUI, M = window.HuatMarket, C = window.HuatCharts;
@@ -110,23 +170,10 @@
     return null;
   }
   var CLS = { stock: 'Stock', etf: 'Fund', crypto: 'Crypto' };
-  var MISSING = 'The filings do not give this figure under a standard tag.';
   var s = { sym: '', doc: null, view: 'annual', quote: null, stop: null, charts: [], load: 0 };
   var picker, viewTabs;
 
   function mockQ(first) { return M.mock ? (first ? '?mock=1' : '&mock=1') : ''; }
-  function isBank(doc) { return /^6[0-4]/.test(String(doc.sic || '')); }
-  function valid(doc, sym) {             // the file is this site's own, but it is still checked before it is drawn
-    function periods(list) {
-      return Array.isArray(list) && list.every(function (p) {
-        return p && typeof p === 'object' && typeof p.label === 'string' && /^\d{4}-\d\d-\d\d$/.test(String(p.end)) && typeof p.start === 'string' &&
-          FLOWS.concat(LEVELS, ['eps', 'sharesDil']).every(function (k) { return p[k] === null || num(p[k]); });
-      });
-    }
-    return !!doc && typeof doc === 'object' && doc.sym === sym && typeof doc.name === 'string' && /^[A-Z]{3}$/.test(String(doc.currency)) &&
-      periods(doc.annual) && periods(doc.quarterly) && doc.annual.length > 0 && Array.isArray(doc.notes);
-  }
-
   function periods() {
     var d = s.doc;
     if (s.view === 'quarterly') return d.quarterly;
@@ -142,23 +189,8 @@
     return null;
   }
 
-  function amount(v) {
-    if (!num(v)) return F.dash;
-    if (v === 0) return '0';
-    var a = Math.abs(v) / s.unit.div, cur = s.doc ? s.doc.currency : 'USD';       // $28.4B, or EUR 28.4B for another currency
-    var body = F.num(a, a >= 100 ? (s.unit.div === 1e9 ? 1 : 0) : a >= 10 ? 1 : 2) + s.unit.letter;
-    return (v < 0 ? '-' : '') + (cur === 'USD' ? '$' + body : cur + ' ' + body);
-  }
-  function pctText(v, dp) { return num(v) ? F.num(v, dp === undefined ? 1 : dp) + '%' : F.dash; }
-  function pts(v) { return num(v) ? F.signed(v, 1) + ' pts' : ''; }
+  function amount(v) { return money(v, s.unit, s.doc ? s.doc.currency : 'USD'); }
   function mark(p) { return p.label + (p.derived ? '*' : ''); }
-
-  function why(key, p, doc) {
-    if (isBank(doc) && /^(cogs|gp|gm|inv|assetsCur|capex|fcf|opi|debt|de)$/.test(key)) return 'Banks, brokers and insurers do not report this line.';
-    if ((key === 'roe' || key === 'de') && num(p.equity) && p.equity <= 0) return 'Shareholders\' equity is zero or negative, so the ratio means nothing.';
-    if (key === 'eps' && p.derived) return 'This quarter is worked out from the annual figure, which gives no earnings per share for it.';
-    return MISSING;
-  }
 
   function card(id, label, value, change, changeTone, title) {
     var missing = value === F.dash;
@@ -168,23 +200,12 @@
       el('div', { class: 's ' + (missing ? '' : U.tone(changeTone)) }, missing ? '' : change));
   }
   function drawCards(list) {
-    var box = $('rs-kpis'), d = s.doc;
+    var box = $('rs-kpis'), i = list.length - 1;
     box.replaceChildren();
     if (!list.length) return;
-    var i = list.length - 1, p = list[i], b = yearBefore(list, i) || {}, annualise = s.view === 'quarterly' ? 4 : 1;
-    var gm = margin(p.gp, p.rev), nm = margin(p.ni, p.rev), r = roe(num(p.ni) ? p.ni * annualise : null, p.equity, b.equity), de = debtToEquity(p.debt, p.equity);
-    var bRoe = roe(num(b.ni) ? b.ni * annualise : null, b.equity, undefined), vs = b.label ? ' vs ' + b.label : '';
-    function g(now, before) { var x = growth(now, before); return num(x) ? F.pct(x, 1) + vs : ''; }
-    function gp(now, before) { var x = diff(now, before); return num(x) ? pts(x) + vs : ''; }
-    box.append(
-      card('rev', 'Revenue', amount(p.rev), g(p.rev, b.rev), growth(p.rev, b.rev), why('rev', p, d)),
-      card('gm', 'Gross margin', pctText(gm), gp(gm, margin(b.gp, b.rev)), diff(gm, margin(b.gp, b.rev)), why('gm', p, d)),
-      card('opi', 'Operating income', amount(p.opi), g(p.opi, b.opi), growth(p.opi, b.opi), why('opi', p, d)),
-      card('nm', 'Net margin', pctText(nm), gp(nm, margin(b.ni, b.rev)), diff(nm, margin(b.ni, b.rev)), why('ni', p, d)),
-      card('eps', 'Earnings per share, diluted', num(p.eps) ? F.num(p.eps, 2) : F.dash, g(p.eps, b.eps), growth(p.eps, b.eps), why('eps', p, d)),
-      card('roe', s.view === 'quarterly' ? 'Return on equity, yearly rate' : 'Return on equity', pctText(r), gp(r, bRoe), diff(r, bRoe), why('roe', p, d)),
-      card('fcf', 'Free cash flow', amount(p.fcf), g(p.fcf, b.fcf), growth(p.fcf, b.fcf), why('fcf', p, d)),
-      card('de', 'Debt to equity', num(de) ? F.num(de, 2) + 'x' : F.dash, num(diff(de, debtToEquity(b.debt, b.equity))) ? F.signed(diff(de, debtToEquity(b.debt, b.equity)), 2) + vs : '', 0, why('de', p, d)));
+    keyFigures(s.doc, list[i], yearBefore(list, i) || {}, { unit: s.unit, quarterly: s.view === 'quarterly' }).forEach(function (k) {
+      box.append(card(k.id, k.label, k.value, k.change, k.tone, k.why));
+    });
   }
 
   function chart(kind, id, options) {
