@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{tab_title}}</title>
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="description" content="A free market dashboard: price charts, stock screens, economic calendar, US yield curve, bond calculator and currency board. No sign-up, no ads.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="{{canonical}}">
+<link rel="stylesheet" href="style.css?v={{css_version}}">
+<script>
+// Old links that end in .html still open; this tidies the address bar to the clean form (/chart.html -> /chart).
+(function () {
+  var p = location.pathname;
+  if (/\.html$/.test(p)) history.replaceState(null, '', p.replace(/(?:index)?\.html$/, '') + location.search + location.hash);
+})();
+</script>
+<script>
+// Times: tell the visitor which clock a panel uses, and show the site's own time stamps in the visitor's local time.
+document.addEventListener('DOMContentLoaded', function () {
+  var off = -new Date().getTimezoneOffset(), a = Math.abs(off), zone = '';
+  var utc = 'UTC' + (off < 0 ? '\u2212' : '+') + Math.floor(a / 60) + (a % 60 ? ':' + ('0' + a % 60).slice(-2) : '');
+  try { zone = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/').pop().replace(/_/g, ' '); } catch (e) {}
+  document.querySelectorAll('[data-tz]').forEach(function (el) {
+    el.textContent = el.getAttribute('data-tz') === 'long' ? (zone ? zone + ' time, ' : '') + utc : 'Your time \u00b7 ' + utc;
+    el.title = 'Times are shown in your device\u2019s time zone' + (zone ? ' (' + zone + ')' : '');
+  });
+  document.querySelectorAll('time[data-local]').forEach(function (el) {
+    var d = new Date(el.getAttribute('datetime'));
+    if (!isNaN(d)) el.textContent = d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' your time';
+  });
+});
+</script>
+</head>
+<body{{body_class}}>
+<header>
+  <a class="brand" href="./">{{site}}</a><a class="beta" href="../" title="This is the beta copy, where new designs are tried. Click for the main site.">beta</a>
+  <nav>{{nav}}</nav>
+</header>
+<main>
+{{content}}
+</main>
+<footer>
+  <p><b>Not investment advice.</b> This site is for information and learning only. Data comes from the sources named on each page and can be late, revised or wrong; check anything important at the source before acting on it.</p>
+  <p>Yield curve: U.S. Department of the Treasury. Exchange rates: European Central Bank euro reference rates, via the Frankfurter API; cross rates are calculated from them. Fed rate odds: prices on Kalshi (if they cannot be read, this site's own estimate from US Treasury bill rates and the New York Fed's overnight rate). Bitcoin on-chain figures: realized price, coin supply and daily prices from <a href="https://coinmetrics.io" rel="noopener nofollow" target="_blank">Coin Metrics</a> community data (CC BY-NC 4.0); CVDD and balanced price are worked out by this site from those and from <a href="https://bgeometrics.com" rel="noopener nofollow" target="_blank">BGeometrics</a> data; block height from mempool.space. Market panels, charts, stock screener and calendar: TradingView widgets. Headlines: public posts on Bluesky and on public Telegram channels, or a list on X shown with X's own embed. Pages last rebuilt {{built}}.</p>
+  <p>Privacy: this site sets no cookies and collects nothing. If you rearrange the home page, the layout is kept in your own browser and sent nowhere. The chat on the home page runs through ntfy.sh, which is contacted only once you open the chat; what you write there is public and is kept for about 12 hours. The market panels, chart, stock screener and calendar are loaded from TradingView, the headlines on the home page from Bluesky, and the pages are served by the hosting company, so each of them can see your IP address, as with any website. If you open the X list tab on the home page, X is contacted too and may set its own cookies.</p>
+</footer>
+</body>
+</html>

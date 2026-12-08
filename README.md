@@ -35,4 +35,10 @@ Pages link to each other without `.html` (`/chart`, not `/chart.html`). GitHub P
 - Page text and layout: the files in `src/`.
 - Site name, currencies, maturities: the top of `build.py`.
 
+## The beta copy
+
+`src-beta/` is a second, separate copy of the pages and the stylesheet, for trying out a different look. It is built with the same data and published at [huat.fi/beta](https://huat.fi/beta/). Nothing in `src-beta/` is used by the main site, so changes there cannot break it. The beta pages ask search engines not to list them, carry a small "beta" mark that leads back to the main site, and keep their own saved tile layout in the visitor's browser.
+
+To move a beta design to the main site, copy the changed files from `src-beta/` to `src/` (leaving out the three beta-only touches: the `noindex` line and the "beta" mark in `base.html` with its style in `style.css`, and the `huat.beta.layout` names in `index.html`). Deleting `src-beta/` removes the beta pages at the next build.
+
 Nothing here is investment advice. Data can be late, revised or wrong.

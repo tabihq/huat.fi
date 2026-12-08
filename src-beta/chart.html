@@ -1,0 +1,39 @@
+<h1>Price chart</h1>
+<p class="lead">Daily candles with volume. Type a ticker, and optionally a second one to compare; the second is drawn as a line on the same scale.</p>
+
+<form class="bar" id="f">
+  <label>Ticker<input class="tk" id="sym" value="AAPL" autocomplete="off" spellcheck="false"></label>
+  <label>Compare with<input class="tk" id="cmp" value="SPY" autocomplete="off" spellcheck="false"></label>
+  <button type="submit">Show</button>
+</form>
+
+<div class="widget"><div class="tradingview-widget-container" id="tv" style="height:100%;width:100%"></div></div>
+<p class="note">Chart by <a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank">TradingView</a>. US stock prices in this free widget are delayed. Use the toolbar on the chart for the time range, log scale and indicators.
+If a ticker is not found, add its exchange, for example <code>NASDAQ:AAPL</code> or <code>LSE:SHEL</code>.</p>
+
+<script>
+(function () {
+  const box = document.getElementById('tv'), sym = document.getElementById('sym'), cmp = document.getElementById('cmp');
+  const clean = s => s.trim().toUpperCase().replace(/[^A-Z0-9:._!-]/g, '').slice(0, 30);
+  function load() {
+    const s = clean(sym.value) || 'AAPL', c = clean(cmp.value);
+    const cfg = {
+      autosize: true, symbol: s, interval: 'D', timezone: 'Etc/UTC', theme: 'dark', style: '1', locale: 'en',
+      backgroundColor: '#151b23', gridColor: 'rgba(38,46,58,0.6)', allow_symbol_change: true, hide_side_toolbar: true,
+      withdateranges: true, calendar: false, support_host: 'https://www.tradingview.com'
+    };
+    if (c && c !== s) cfg.compareSymbols = [{ symbol: c, position: 'SameScale' }];
+    box.innerHTML = '<div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>';
+    const tag = document.createElement('script');
+    tag.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+    tag.async = true;
+    tag.text = JSON.stringify(cfg);
+    box.appendChild(tag);
+    history.replaceState(null, '', '?t=' + encodeURIComponent(s) + (c ? '&c=' + encodeURIComponent(c) : ''));
+  }
+  const q = new URLSearchParams(location.search);
+  if (q.get('t')) { sym.value = clean(q.get('t')); cmp.value = clean(q.get('c') || ''); }
+  document.getElementById('f').addEventListener('submit', e => { e.preventDefault(); load(); });
+  load();
+})();
+</script>

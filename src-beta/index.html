@@ -1,0 +1,840 @@
+<h1 class="sr">Markets now: world markets on one screen</h1>
+
+<!-- Price tape. TradingView's tape component, which scrolls by itself. The small script before it keeps a handle on the
+     component's inner parts, so that the script further down can let visitors drag the tape back and forth and can
+     even out the spacing between prices. TradingView's credit line under the tape is part of the component and stays. -->
+<div class="tape">
+  <script>
+  // The tape and the pieces it is made of (all named tv-...) keep their insides in sealed-off areas of the page. This
+  // notes down where each area is when it is created, and changes nothing else about how they work.
+  window.tapeParts = new WeakMap();
+  (function () {
+    var make = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (options) {
+      var area = make.call(this, options);
+      if (this.localName.indexOf('tv-') === 0) window.tapeParts.set(this, area);
+      if (this.localName === 'tv-attribution-boundary') {
+        // TradingView's credit line sits 22 px under the prices, which makes the tape bottom-heavy: move it up 9 px.
+        // It stays whole, readable and clickable. (style.css gives .tape the matching height.)
+        var rule = document.createElement('style');
+        rule.textContent = '.bottom-link { margin-top: -9px; position: relative; }';
+        area.appendChild(rule);
+      }
+      return area;
+    };
+  })();
+  </script>
+  <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-ticker-tape.js"></script>
+  <tv-ticker-tape id="tape" theme="dark" transparent hide-chart hide-logo item-size="compact"
+    symbols="FOREXCOM:SPXUSD,FOREXCOM:NSXUSD,FOREXCOM:DJI,CAPITALCOM:VIX,CAPITALCOM:DXY,FX:EURUSD,FX:USDJPY,OANDA:USDSGD,OANDA:XAUUSD,TVC:USOIL,COINBASE:BTCUSD,COINBASE:ETHUSD"></tv-ticker-tape>
+</div>
+
+<div class="editbar" id="editbar" hidden>
+  <span class="grow">Drag a tile by its title to move it, and drag its bottom-right corner to make it any size, larger or smaller. Tiles slot into the free space after the tile before them. Your layout is saved in this browser only.</span>
+  <span id="hiddenlist"></span>
+  <button type="button" class="ghost" id="resetlayout">Reset layout</button>
+  <button type="button" id="donelayout">Done</button>
+</div>
+
+<div class="dash">
+
+  <section class="box tall" data-id="idx" style="--w:20">
+    <div class="box-h"><b>Stock indices</b><span class="tag live">Live</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": true, "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+          {"name": "United States", "symbols": [
+            {"name": "FOREXCOM:SPXUSD", "displayName": "S&P 500"},
+            {"name": "FOREXCOM:NSXUSD", "displayName": "Nasdaq 100"},
+            {"name": "FOREXCOM:DJI", "displayName": "Dow 30"},
+            {"name": "OANDA:US2000USD", "displayName": "Russell 2000 (small companies)"},
+            {"name": "CAPITALCOM:VIX", "displayName": "VIX (fear gauge)"}]},
+          {"name": "Europe", "symbols": [
+            {"name": "FOREXCOM:UKXGBP", "displayName": "FTSE 100 (UK)"},
+            {"name": "FOREXCOM:GRXEUR", "displayName": "DAX 40 (Germany)"},
+            {"name": "OANDA:EU50EUR", "displayName": "Euro Stoxx 50"}]},
+          {"name": "Asia Pacific", "symbols": [
+            {"name": "FOREXCOM:JPXJPY", "displayName": "Nikkei 225 (Japan)"},
+            {"name": "FOREXCOM:HKXHKD", "displayName": "Hang Seng (Hong Kong)"},
+            {"name": "OANDA:CN50USD", "displayName": "China A50"},
+            {"name": "OANDA:SG30SGD", "displayName": "Singapore 30"},
+            {"name": "OANDA:AU200AUD", "displayName": "Australia 200"}]}
+        ]}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box tall" data-id="map" style="--w:16">
+    <div class="box-h"><b>S&amp;P 500 by sector</b><span class="tag">15 min late</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-stock-heatmap.js" async>
+        {"exchanges": [], "dataSource": "SPX500", "grouping": "sector", "blockSize": "market_cap_basic", "blockColor": "change", "locale": "en", "symbolUrl": "", "colorTheme": "dark", "hasTopBar": false, "isDataSetEnabled": false, "isZoomEnabled": true, "hasSymbolTooltip": true, "isMonoSize": false, "width": "100%", "height": "100%"}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box tall" data-id="mov" style="--w:12">
+    <div class="box-h"><b>US movers</b><span class="tag">15 min late</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-hotlists.js" async>
+        {"colorTheme": "dark", "dateRange": "12M", "exchange": "US", "showChart": false, "locale": "en", "isTransparent": true, "showSymbolLogo": false, "showFloatingTooltip": false, "width": "100%", "height": "100%"}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box" data-id="news" style="--w:12">
+    <div class="box-h"><b>Market news</b><span class="tag">Headlines</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-timeline.js" async>
+        {"feedMode": "all_symbols", "isTransparent": true, "displayMode": "regular", "width": "100%", "height": "100%", "colorTheme": "dark", "locale": "en"}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box" data-id="feed" style="--w:12">
+    <div class="box-h"><b>Live headlines</b><span class="tags" id="feedtabs"><button type="button" class="tag" data-tab="bsky" aria-pressed="true">Bluesky</button><button type="button" class="tag" data-tab="tg" aria-pressed="false">Telegram</button><button type="button" class="tag" data-tab="x" aria-pressed="false">X list</button></span></div>
+    <div class="box-b"><div class="pad">
+      <div id="tab-bsky">
+        <div class="chips" id="feedsrc"></div>
+        <div id="feedlist"><p class="note">Loading headlines…</p></div>
+        <p class="note"><span id="feedtime"></span>Posts are read from Bluesky by your own browser, newest first. Click a name above to switch a source on or off. Polymarket's are an unofficial copy of its X account, so check anything important at the source.</p>
+      </div>
+      <div id="tab-tg" hidden>
+        <div id="tglist"></div>
+        <p class="note">Posts from the public Telegram channels of FinancialJuice, Watcher Guru, unfolded. and Walter Bloomberg, newest first, as read <time data-local datetime="{{built_iso}}">when this page was built</time>. They are collected about every 20 minutes, so the newest posts can be missing. The Walter Bloomberg channel is not confirmed to be run by the X account of that name.</p>
+      </div>
+      <div id="tab-x" hidden></div>
+    </div></div>
+  </section>
+
+  <section class="box" data-id="cal" style="--w:12">
+    <div class="box-h"><b>Economic calendar</b><span class="tags"><span class="tag" data-tz="short">Your local time</span><a class="tag" href="calendar">Full calendar</a></span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-events.js" async>
+        {"colorTheme": "dark", "isTransparent": true, "width": "100%", "height": "100%", "locale": "en", "importanceFilter": "0,1", "countryFilter": "us,eu,de,fr,it,es"}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box" data-id="hours" style="--w:12">
+    <div class="box-h"><b>Market hours</b><span class="tag">Your clock</span></div>
+    <div class="box-b"><div class="pad">
+      <table class="hours" id="hours"><tr><th class="l">Exchange</th><th>Time there</th><th class="l">Now</th><th class="l">Next</th></tr></table>
+      <p class="note">Regular trading hours, Monday to Friday. Public holidays are not taken into account.</p>
+    </div></div>
+  </section>
+
+  <section class="box" data-id="fx" style="--w:12">
+    <div class="box-h"><b>Currencies</b><span class="tag live">Live</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": true, "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+          {"name": "Against the US dollar", "symbols": [
+            {"name": "FX:EURUSD", "displayName": "EUR/USD (euro)"},
+            {"name": "FX:GBPUSD", "displayName": "GBP/USD (pound)"},
+            {"name": "FX:USDJPY", "displayName": "USD/JPY (yen)"},
+            {"name": "FX:USDCHF", "displayName": "USD/CHF (Swiss franc)"},
+            {"name": "FX:AUDUSD", "displayName": "AUD/USD (Australian dollar)"},
+            {"name": "FX:USDCAD", "displayName": "USD/CAD (Canadian dollar)"},
+            {"name": "OANDA:USDSGD", "displayName": "USD/SGD (Singapore dollar)"},
+            {"name": "OANDA:USDCNH", "displayName": "USD/CNH (Chinese yuan)"},
+            {"name": "CAPITALCOM:DXY", "displayName": "US dollar index"}]}
+        ]}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box" data-id="com" style="--w:12">
+    <div class="box-h"><b>Commodities</b><span class="tag live">Live</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": true, "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+          {"name": "Metals", "symbols": [
+            {"name": "OANDA:XAUUSD", "displayName": "Gold"},
+            {"name": "OANDA:XAGUSD", "displayName": "Silver"},
+            {"name": "OANDA:XPTUSD", "displayName": "Platinum"},
+            {"name": "OANDA:XCUUSD", "displayName": "Copper"}]},
+          {"name": "Energy and crops", "symbols": [
+            {"name": "TVC:USOIL", "displayName": "Oil (WTI, US)"},
+            {"name": "TVC:UKOIL", "displayName": "Oil (Brent, Europe)"},
+            {"name": "OANDA:NATGASUSD", "displayName": "Natural gas"},
+            {"name": "OANDA:WHEATUSD", "displayName": "Wheat"}]}
+        ]}
+        </script>
+      </div>
+    </div>
+  </section>
+
+  <section class="box" data-id="cry" style="--w:12">
+    <!-- The 15 largest coins by market value on 7 Dec 2026 (CoinGecko ranking, stablecoins included), then two picks.
+         One coin in that ranking has no price on TradingView and is left out: Figure Heloc (8th). The list is fixed;
+         it does not follow the ranking by itself. Each symbol was checked to show a live price in this widget.
+         The Market group: TOTAL is TradingView's figure for the value of all coins together, TOTAL2 the same without
+         Bitcoin, BTC.D Bitcoin's share of the total in percent, DXY the US dollar index. -->
+    <div class="box-h"><b>Crypto</b><span class="tag live">Live</span></div>
+    <div class="box-b">
+      <div class="tradingview-widget-container" style="height:100%;width:100%">
+        <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": true, "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+          {"name": "Top 15 by market value", "symbols": [
+            {"name": "COINBASE:BTCUSD", "displayName": "BTC"},
+            {"name": "COINBASE:ETHUSD", "displayName": "ETH"},
+            {"name": "KRAKEN:USDTUSD", "displayName": "USDT"},
+            {"name": "KRAKEN:USDCUSD", "displayName": "USDC"},
+            {"name": "COINBASE:BNBUSD", "displayName": "BNB"},
+            {"name": "COINBASE:XRPUSD", "displayName": "XRP"},
+            {"name": "COINBASE:SOLUSD", "displayName": "SOL"},
+            {"name": "KRAKEN:TRXUSD", "displayName": "TRX"},
+            {"name": "COINBASE:HYPEUSD", "displayName": "HYPE"},
+            {"name": "COINBASE:ZECUSD", "displayName": "ZEC"},
+            {"name": "OKX:LEOUSDT", "displayName": "LEO"},
+            {"name": "COINBASE:DOGEUSD", "displayName": "DOGE"},
+            {"name": "COINBASE:USDSUSD", "displayName": "USDS"},
+            {"name": "COINBASE:LINKUSD", "displayName": "LINK"},
+            {"name": "WHITEBIT:WBTUSDT", "displayName": "WBT"}]},
+          {"name": "Market", "symbols": [
+            {"name": "CRYPTOCAP:TOTAL", "displayName": "TOTAL"},
+            {"name": "CRYPTOCAP:TOTAL2", "displayName": "TOTAL2"},
+            {"name": "CRYPTOCAP:BTC.D", "displayName": "BTC.D"},
+            {"name": "CAPITALCOM:DXY", "displayName": "DXY"}]},
+          {"name": "Watchlist", "symbols": [
+            {"name": "KRAKEN:XMRUSD", "displayName": "XMR"},
+            {"name": "KRAKEN:TELUSD", "displayName": "TEL"}]}
+        ]}
+        </script>
+      </div>
+    </div>
+    {{btc_line}}
+  </section>
+
+  <section class="box" data-id="fed" style="--w:12">
+    <div class="box-h"><b>Fed rate odds</b><span class="tag">{{fed_tag}}</span></div>
+    <div class="box-b"><div class="pad fed">{{fed_tile}}</div></div>
+  </section>
+
+</div>
+
+
+<p class="note"><b>How to read "Live".</b> Stock exchanges charge for their own live index and futures prices, so the live index and commodity rows here are quotes from large brokers that follow the official price closely. They can differ from the official figure by a small amount and they keep moving when the exchange itself is shut. Prices of individual US shares (sector map, movers, screener) are about 15 minutes late. Panels by <a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank">TradingView</a>.</p>
+
+<h2>Tools</h2>
+<div class="tiles">
+  <a class="tile" href="chart"><b>Price chart</b><span>Daily candles with volume for any ticker, with a second ticker to compare against.</span></a>
+  <a class="tile" href="screener"><b>Stock screens</b><span>Sort and filter US shares by size, valuation, dividends, margins and momentum.</span></a>
+  <a class="tile" href="calendar"><b>Economic calendar</b><span>This week's releases for the US and the euro area, and why each one matters.</span></a>
+  <a class="tile" href="curve"><b>Yield curve</b><span>US Treasury yields from 1 month to 30 years: today, a month ago and a year ago.</span></a>
+  <a class="tile" href="bond"><b>Bond calculator</b><span>Yield to maturity, duration, convexity and the spread over Treasuries, in plain words.</span></a>
+  <a class="tile" href="fx"><b>Currency board</b><span>Major currencies against the dollar and the euro, with the change over a month.</span></a>
+</div>
+
+<h2>Yield curve today</h2>
+<div class="cards">{{curve_spreads}}</div>
+<p class="note">US Treasury yields for {{curve_date}}. {{curve_summary}} <a href="curve">See the curve</a>.</p>
+
+<h2>Good free sites for the rest</h2>
+<div class="panel"><div class="scrollx"><table>
+  <tr><th class="l">For</th><th class="l">Site</th><th class="l">What you get</th></tr>
+  <tr><td class="l">World and market news</td><td class="l"><a href="https://finance.worldmonitor.app" rel="noopener" target="_blank">World Monitor (finance)</a></td><td class="wrap">Live headlines, markets and central-bank panels on one screen.</td></tr>
+  <tr><td class="l">Company filings</td><td class="l"><a href="https://www.sec.gov/edgar/search/" rel="noopener" target="_blank">SEC EDGAR</a></td><td class="wrap">Every annual and quarterly report of US-listed companies, straight from the regulator.</td></tr>
+  <tr><td class="l">Who owns a stock</td><td class="l"><a href="https://13f.info" rel="noopener" target="_blank">13f.info</a></td><td class="wrap">Holdings of large funds from their quarterly 13F filings. Up to about 45 days old when published.</td></tr>
+  <tr><td class="l">Insider trades</td><td class="l"><a href="http://openinsider.com" rel="noopener" target="_blank">OpenInsider</a></td><td class="wrap">Purchases and sales by company directors and officers.</td></tr>
+  <tr><td class="l">Options prices</td><td class="l"><a href="https://www.cboe.com/delayed_quotes/" rel="noopener" target="_blank">Cboe delayed quotes</a></td><td class="wrap">Calls and puts with volume, open interest and implied volatility, delayed about 15 minutes.</td></tr>
+  <tr><td class="l">Fed rate odds</td><td class="l"><a href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" rel="noopener" target="_blank">CME FedWatch</a></td><td class="wrap">What futures traders expect from the next Federal Reserve meetings.</td></tr>
+</table></div></div>
+
+<aside class="troll" id="troll" aria-label="Trollbox chat">
+  <button type="button" class="troll-tab" id="trolltab" aria-expanded="false">Trollbox<span class="troll-new" id="trollnew" hidden></span></button>
+  <div class="troll-panel" id="trollpanel" hidden>
+    <div class="troll-h"><b>Trollbox</b><span class="troll-who" id="trollwho"></span><button type="button" class="ghost" id="trollclose" aria-label="Close the chat">✕</button></div>
+    <div class="troll-log" id="trolllog" aria-live="polite"></div>
+    <form class="troll-form" id="trolljoin" autocomplete="off">
+      <input id="trollname" maxlength="20" placeholder="Pick a username" aria-label="Username" required>
+      <button type="submit">Join</button>
+    </form>
+    <form class="troll-form" id="trollsend" autocomplete="off" hidden>
+      <input id="trolltext" maxlength="280" placeholder="Say something…" aria-label="Message" required>
+      <button type="submit">Send</button>
+    </form>
+    <p class="troll-note" id="trollnote">Public chat: anyone can read it and anyone can use any name. Messages disappear after 12 hours. Do not post personal details. Nothing said here is advice.</p>
+  </div>
+</aside>
+
+<script>
+// Trollbox: a small public chat docked at the bottom of the screen. Messages travel through ntfy.sh, a free public
+// message relay that needs no account: a visitor's browser posts to one shared topic and listens to it. Nothing is
+// contacted until the visitor opens the chat. Everything received is treated as plain text from a stranger.
+(function () {
+  const RELAY = 'https://ntfy.sh/huatfi-trollbox';
+  // Wiping the chat: set this to the current time in seconds (date +%s). Nothing written before it is asked for or
+  // shown. The relay itself cannot be emptied from here; it drops messages by itself after about 12 hours.
+  const WIPED = 1796577190;   // 6 Dec 2026, 17:13 UTC
+  const $ = id => document.getElementById(id);
+  const tab = $('trolltab'), panel = $('trollpanel'), log = $('trolllog'), badge = $('trollnew'), who = $('trollwho'), note = $('trollnote');
+  const join = $('trolljoin'), send = $('trollsend'), nameBox = $('trollname'), textBox = $('trolltext');
+  const NOTE = note.textContent;
+  const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  // Control characters and the invisible marks that can flip or hide text are removed, so a message cannot disguise itself.
+  const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁩﻿]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  let name = clean(get('huat.chat.name'), 20);
+  let me = get('huat.chat.id');
+  if (!/^[0-9a-f]{6}$/.test(me || '')) { me = Array.from(crypto.getRandomValues(new Uint8Array(3)), b => b.toString(16).padStart(2, '0')).join(''); put('huat.chat.id', me); }
+  const seen = new Set();
+  let stream = null, unread = 0, lastSent = 0;
+
+  function say(text) { note.textContent = text || NOTE; note.classList.toggle('warn', !!text); }
+  function row(d) {
+    if (!d || d.event !== 'message' || seen.has(d.id) || d.time < WIPED) return;
+    seen.add(d.id);
+    let body;
+    try { body = JSON.parse(d.message); } catch (e) { return; }
+    if (!body || typeof body !== 'object') return;
+    const n = clean(body.n, 20), m = clean(body.m, 300), k = /^[0-9a-f]{6}$/.test(body.k) ? body.k : '';
+    if (!n || !m) return;
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    const line = document.createElement('div'), time = document.createElement('time'), by = document.createElement('b'), tag = document.createElement('i'), text = document.createElement('span');
+    line.className = 'troll-row' + (k && k === me ? ' mine' : '');
+    time.textContent = new Date(d.time * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    by.textContent = n;
+    // The three characters after a name belong to the browser that wrote it, so two people using one name can be told apart.
+    by.style.color = 'hsl(' + (parseInt(k || '0', 16) % 360) + ' 65% 68%)';
+    tag.textContent = k ? '#' + k.slice(0, 3) : '';
+    text.textContent = m;
+    line.append(time, by, tag, text);
+    log.appendChild(line);
+    while (log.children.length > 300) log.firstChild.remove();
+    if (atEnd || (k && k === me)) log.scrollTop = log.scrollHeight;
+    if (panel.hidden && Date.now() / 1000 - d.time < 20) { unread++; badge.textContent = unread > 99 ? '99+' : unread; badge.hidden = false; }
+  }
+  function connect() {
+    if (stream) return;
+    // the last 12 hours first (or less, back to the last wipe), then new messages as they are written
+    stream = new EventSource(RELAY + '/sse?since=' + Math.max(WIPED, Math.floor(Date.now() / 1000) - 43200));
+    stream.onmessage = e => { try { row(JSON.parse(e.data)); } catch (err) {} };
+    stream.onopen = () => { who.classList.add('on'); };
+    stream.onerror = () => { who.classList.remove('on'); };   // the browser reconnects by itself; repeats are skipped by id
+  }
+  function showName() {
+    who.textContent = name ? name + ' #' + me.slice(0, 3) : 'not joined';
+    who.title = name ? 'Click to change your username' : '';
+    join.hidden = !!name; send.hidden = !name;
+  }
+  function open(yes) {
+    panel.hidden = !yes;
+    tab.setAttribute('aria-expanded', yes);
+    put('huat.chat.open', yes ? '1' : '');
+    if (!yes) return;
+    unread = 0; badge.hidden = true;
+    connect();
+    log.scrollTop = log.scrollHeight;
+    (name ? textBox : nameBox).focus({ preventScroll: true });
+  }
+  tab.addEventListener('click', () => open(panel.hidden));
+  $('trollclose').addEventListener('click', () => open(false));
+  who.addEventListener('click', () => { if (name) { nameBox.value = name; name = ''; showName(); nameBox.focus(); } });
+  join.addEventListener('submit', e => {
+    e.preventDefault();
+    const n = clean(nameBox.value, 20);
+    if (!n) return;
+    name = n; put('huat.chat.name', n); showName(); say(''); textBox.focus();
+  });
+  send.addEventListener('submit', async e => {
+    e.preventDefault();
+    const m = clean(textBox.value, 280);
+    if (!m || !name) return;
+    if (Date.now() - lastSent < 1500) return say('One message every couple of seconds, please.');
+    lastSent = Date.now();
+    textBox.value = '';
+    try {
+      const r = await fetch(RELAY, { method: 'POST', body: JSON.stringify({ n: name, m, k: me }) });
+      if (r.status === 429) { textBox.value = m; return say('The chat service is limiting how fast you can post. Wait a minute and try again.'); }
+      if (!r.ok) throw new Error(r.status);
+      say('');
+    } catch (err) { textBox.value = m; say('That message could not be sent. Check your connection and try again.'); }
+  });
+  showName();
+  // Someone who has used the chat before stays connected, so the tab can show how many new messages came in.
+  if (get('huat.chat.open')) open(true); else if (name) connect();
+})();
+
+// Live headlines: recent posts of a few accounts, read from Bluesky's public address by the visitor's browser and
+// mixed into one list, newest first. No key or sign-in is needed. (X's own embedded timelines were tried first and
+// come back empty, even for people signed in to X.) Which sources are on is kept in this browser only.
+(function () {
+  const API = 'https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?filter=posts_no_replies&limit=15&actor=';
+  const SOURCES = [   // [Bluesky account, name shown, on to begin with]
+    ['polymarket.extwitter.link', 'Polymarket', true],
+    ['financialjuice.bsky.social', 'FinancialJuice', true],
+    ['unusualwhales.bsky.social', 'Unusual Whales', true],
+    ['reuters.com', 'Reuters', true],
+    ['bloomberg.com', 'Bloomberg', true],
+    ['nicktimiraos.bsky.social', 'Nick Timiraos', true],
+    ['federalreserve.gov', 'Federal Reserve', true],
+    ['cnbc.com', 'CNBC', false],
+    ['wsj.com', 'Wall Street Journal', false],
+    ['financialtimes.com', 'Financial Times', false]
+  ];
+  const KEY = 'huat.feed.2', list = document.getElementById('feedlist'), chips = document.getElementById('feedsrc'), stamp = document.getElementById('feedtime');
+  let on = SOURCES.filter(s => s[2]).map(s => s[0]);
+  try { const saved = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(saved)) on = SOURCES.map(s => s[0]).filter(h => saved.includes(h)); } catch (e) {}
+  const posts = {};   // account -> its latest posts
+  const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ago' : Math.floor(m / 1440) + ' d ago'; };
+
+  function drawChips() {
+    chips.textContent = '';
+    for (const [handle, name] of SOURCES) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'tag'; b.textContent = name; b.dataset.h = handle;
+      b.setAttribute('aria-pressed', on.includes(handle));
+      chips.appendChild(b);
+    }
+  }
+  function rowFor(p) {   // one post: its text, then who posted it and how long ago, linking to the post itself
+    const row = document.createElement('div'), text = document.createElement('p'), by = document.createElement('a'), name = document.createElement('b');
+    row.className = 'post';
+    text.textContent = p.text;
+    by.href = p.url; by.target = '_blank'; by.rel = 'noopener nofollow';
+    name.textContent = p.name;
+    by.append(name, ' · ' + ago(p.t));
+    row.append(text, by);
+    return row;
+  }
+  function draw() {
+    const all = on.flatMap(h => posts[h] || []).sort((a, b) => b.t - a.t);
+    if (!all.length) {
+      if (!on.length) list.innerHTML = '<p class="note">Every source is switched off. Click a name above to switch one on.</p>';
+      else if (on.every(h => posts[h])) list.innerHTML = '<p class="note">No posts could be loaded right now.</p>';
+      return;
+    }
+    list.textContent = '';
+    for (const p of all) list.appendChild(rowFor(p));
+  }
+  async function fetchOne(handle) {
+    try {
+      const r = await fetch(API + encodeURIComponent(handle));
+      if (!r.ok) throw new Error(r.status);
+      const name = SOURCES.find(s => s[0] === handle)[1];
+      posts[handle] = ((await r.json()).feed || []).filter(it => !it.reason && it.post && it.post.record && it.post.record.text).map(it => {
+        let text = it.post.record.text.replace(/\s*\n\s*/g, ' ').trim();
+        if (text.length > 420) text = text.slice(0, 420).replace(/\s+\S*$/, '') + '…';
+        return { t: Date.parse(it.post.record.createdAt) || Date.parse(it.post.indexedAt) || 0, text, name,
+                 url: 'https://bsky.app/profile/' + handle + '/post/' + it.post.uri.split('/').pop() };
+      });
+    } catch (e) { posts[handle] = posts[handle] || []; }
+  }
+  let busy = false;
+  async function refresh() {
+    if (busy || document.hidden) return;
+    busy = true;
+    await Promise.all(on.map(fetchOne));
+    busy = false;
+    stamp.textContent = 'Updated ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '. ';
+    draw();
+  }
+  chips.addEventListener('click', e => {
+    const h = e.target.closest('button[data-h]')?.dataset.h;
+    if (!h) return;
+    on = on.includes(h) ? on.filter(x => x !== h) : SOURCES.map(s => s[0]).filter(x => x === h || on.includes(x));
+    try { localStorage.setItem(KEY, JSON.stringify(on)); } catch (err) {}
+    drawChips(); draw();
+    if (on.includes(h) && !posts[h]) fetchOne(h).then(draw);
+  });
+  drawChips();
+  // Loads straight away and then every two minutes, unless the visitor has hidden the tile or the tab is in the background.
+  const tile = list.closest('.box');
+  const tick = () => { if (!tile.hidden && !document.getElementById('tab-bsky').hidden) refresh(); };
+  tick(); setInterval(tick, 120000);
+  document.addEventListener('visibilitychange', tick);
+
+  // Telegram tab: posts collected when the site was built (browsers may not read Telegram's pages from another site).
+  const TG = {{tg_posts}}, tgList = document.getElementById('tglist'), paneT = document.getElementById('tab-tg');
+  function drawTg() {
+    tgList.textContent = '';
+    if (!TG.length) tgList.innerHTML = '<p class="note">No Telegram posts could be collected the last time this page was built.</p>';
+    for (const p of TG) tgList.appendChild(rowFor(p));
+  }
+  setInterval(() => { if (!paneT.hidden && !document.hidden) drawTg(); }, 60000);   // keeps the "5 min ago" labels true
+
+  // Third tab: a list of accounts on X, shown with X's own embed. X's script is only fetched if this tab is opened.
+  // Tested 6 Dec 2026: X answers with an empty page for lists (and "rate limit exceeded" for single accounts), signed in
+  // or not, so this tab normally ends on its fallback message. It is kept so the list shows up if X starts answering again.
+  const LIST = '2129576033745834074', LIST_URL = 'https://x.com/i/lists/' + LIST;
+  const tabs = document.getElementById('feedtabs'), paneB = document.getElementById('tab-bsky'), paneX = document.getElementById('tab-x');
+  const linkX = '<p class="note" data-done="1"><a href="' + LIST_URL + '" rel="noopener nofollow" target="_blank">Open the list on X</a></p>';
+  let script = null, shownX = false;
+  function loadX() {
+    if (!script) script = new Promise((ok, fail) => {
+      const el = document.createElement('script');
+      el.src = 'https://platform.twitter.com/widgets.js'; el.async = true;
+      el.onload = () => window.twttr && twttr.ready ? twttr.ready(ok) : fail();
+      el.onerror = fail;
+      document.head.appendChild(el);
+    });
+    return script;
+  }
+  function showX() {
+    if (shownX) return;
+    shownX = true;
+    const slot = document.createElement('div');
+    paneX.innerHTML = '<p class="note">Loading the list from X…</p>';
+    paneX.appendChild(slot);
+    const settle = () => {
+      const note = paneX.querySelector('p.note'), frame = slot.querySelector('iframe');
+      if (!note || note.dataset.done) return;
+      if (frame && frame.offsetHeight >= 60) { note.remove(); paneX.insertAdjacentHTML('beforeend', linkX); return; }
+      shownX = false;   // let the next click on the tab try again
+      paneX.innerHTML = '<p>X sent no posts.</p><p class="note" data-done="1">X currently sends other websites an empty reply for lists, whether or not you are signed in to X. This tab tries again each time you open it. The Bluesky tab works for everyone.</p>' + linkX;
+    };
+    setTimeout(settle, 9000);
+    loadX().then(tw => tw.widgets.createTimeline({ sourceType: 'list', id: LIST }, slot,
+      { theme: 'dark', dnt: true, chrome: 'noheader nofooter noborders transparent', height: Math.max(320, paneX.parentElement.clientHeight - 50) }))
+      .then(() => setTimeout(settle, 2000)).catch(() => { slot.innerHTML = ''; settle(); });
+  }
+  function tab(name) {
+    paneB.hidden = name !== 'bsky'; paneT.hidden = name !== 'tg'; paneX.hidden = name !== 'x';
+    tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === name));
+    try { localStorage.setItem('huat.feedtab', name); } catch (e) {}
+    if (name === 'x') showX(); else if (name === 'tg') drawTg(); else tick();
+  }
+  tabs.addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) tab(b.dataset.tab); });
+  try { const was = localStorage.getItem('huat.feedtab'); if (was === 'x' || was === 'tg') tab(was); } catch (e) {}
+})();
+
+// Edit layout: move, resize and hide tiles. The layout is kept in this browser (localStorage) and sent nowhere.
+// Tiles are reordered with the CSS "order" property, never moved in the page, so the live panels do not reload.
+(function () {
+  const KEY = 'huat.beta.layout.2', GAP = 10, COLS = 48, MINW = 6, MINH = 120, MAXH = 1600;   // widths are in 48ths of the row
+  const dash = document.querySelector('.dash'), bar = document.getElementById('editbar'), hiddenList = document.getElementById('hiddenlist');
+  const boxes = [...dash.querySelectorAll('.box')], ids = boxes.map(b => b.dataset.id), byId = {}, base = {};
+  boxes.forEach(b => { byId[b.dataset.id] = b; base[b.dataset.id] = +b.style.getPropertyValue('--w') || 16; });
+  const title = id => byId[id].querySelector('.box-h b').textContent;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const mode = () => innerWidth <= 760 ? 'phone' : innerWidth <= 1320 ? 'mid' : 'big';
+  const nums = o => { const out = {}; if (o && typeof o === 'object') for (const id of ids) if (Number.isFinite(o[id])) out[id] = o[id]; return out; };
+
+  function load() {
+    let s = {};
+    try {
+      s = JSON.parse(localStorage.getItem(KEY));
+      if (!s) {   // a layout saved before the grid became finer measured widths in 12ths of the row
+        s = JSON.parse(localStorage.getItem('huat.beta.layout.1')) || {};
+        if (s.w && typeof s.w === 'object') for (const id in s.w) s.w[id] *= 4;
+      }
+    } catch (e) { s = {}; }
+    const order = (Array.isArray(s.order) ? s.order : []).filter((id, i, a) => byId[id] && a.indexOf(id) === i);
+    // A tile added to the site after the layout was saved goes next to its usual neighbour.
+    ids.forEach((id, i) => { if (!order.includes(id)) order.splice(i ? order.indexOf(ids[i - 1]) + 1 : 0, 0, id); });
+    return { order, w: nums(s.w), h: nums(s.h), hidden: (Array.isArray(s.hidden) ? s.hidden : []).filter(id => byId[id]) };
+  }
+  let state = load();
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  const width = id => clamp(Math.round(state.w[id] || base[id]), MINW, COLS);
+
+  function apply() {
+    state.order.forEach((id, i) => {
+      const b = byId[id], w = width(id);
+      b.style.order = i;
+      b.style.setProperty('--w', w);
+      b.classList.toggle('full', w >= 36);
+      if (state.h[id]) b.style.setProperty('--r', Math.round((clamp(state.h[id], MINH, MAXH) + GAP) / 10)); else b.style.removeProperty('--r');
+      b.hidden = state.hidden.includes(id);
+      const size = b.querySelector('.csize');
+      if (size) size.textContent = (mode() === 'big' ? Math.round(w / COLS * 100) + '% wide · ' : '') + Math.round(b.getBoundingClientRect().height) + ' px tall';
+    });
+    hiddenList.innerHTML = state.hidden.map(id => '<button type="button" class="ghost" data-show="' + id + '">+ ' + title(id) + '</button>').join(' ');
+  }
+  const change = () => { apply(); save(); };
+
+  function step(id, by) {   // move one place earlier or later among the tiles that are showing
+    const shown = state.order.filter(x => !state.hidden.includes(x)), at = shown.indexOf(id), other = shown[at + by];
+    if (!other) return;
+    const a = state.order.indexOf(id), b = state.order.indexOf(other);
+    state.order[a] = other; state.order[b] = id;
+  }
+  function widen(id, by) {
+    const w = width(id);
+    if (mode() === 'big') state.w[id] = clamp(w + 2 * Math.sign(by), MINW, COLS);
+    else if (by > 0 && w < 36) state.w[id] = COLS;                     // on a laptop a tile is half a row or a whole row
+    else if (by < 0 && w >= 36) state.w[id] = Math.min(base[id], 24);
+  }
+  const heightNow = id => Math.round(byId[id].getBoundingClientRect().height / 10) * 10;
+
+  function addCover(b) {
+    const id = b.dataset.id, c = document.createElement('div');
+    const btn = (act, text, tip, cls) => '<button type="button" data-act="' + act + '" title="' + tip + '" aria-label="' + tip + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + text + '</button>';
+    c.className = 'cover';
+    c.innerHTML = '<div class="cbar"><span class="grab" title="Drag to move">⠿ ' + title(id) + '</span>'
+      + btn('back', '←', 'Move earlier') + btn('fwd', '→', 'Move later')
+      + '<small class="wctl">Width</small>' + btn('narrow', '−', 'Narrower', 'wctl') + btn('wide', '+', 'Wider', 'wctl')
+      + '<small>Height</small>' + btn('short', '−', 'Shorter') + btn('tall', '+', 'Taller')
+      + btn('hide', '✕', 'Hide this tile') + '</div><div class="csize"></div><i class="grip" title="Drag to resize"></i>';
+    b.appendChild(c);
+    c.addEventListener('click', e => {
+      const act = e.target.closest('button[data-act]')?.dataset.act;
+      if (!act) return;
+      if (act === 'back') step(id, -1);
+      if (act === 'fwd') step(id, 1);
+      if (act === 'narrow') widen(id, -1);
+      if (act === 'wide') widen(id, 1);
+      if (act === 'short') state.h[id] = clamp(heightNow(id) - 40, MINH, MAXH);
+      if (act === 'tall') state.h[id] = clamp(heightNow(id) + 40, MINH, MAXH);
+      if (act === 'hide') state.hidden.push(id);
+      change();
+    });
+
+    // Drag by the title to move. The tile takes the place of whichever tile the pointer is over.
+    const grab = c.querySelector('.grab');
+    let last = null, y = 0, raf = 0;
+    const over = (cx, cy) => {
+      const hit = document.elementFromPoint(cx, cy), target = hit && hit.closest('.box');
+      if (!target || target === b) { last = null; return; }
+      if (target === last) return;
+      last = target;
+      state.order.splice(state.order.indexOf(id), 1);
+      const at = state.order.indexOf(target.dataset.id);
+      state.order.splice(target.style.order > b.style.order ? at + 1 : at, 0, id);
+      apply();
+    };
+    let px = 0;
+    const scroll = () => {   // keep the page moving while the pointer rests near the top or bottom edge
+      const edge = 70, by = y < edge ? -14 : y > innerHeight - edge ? 14 : 0;
+      if (by) { scrollBy(0, by); over(px, y); }
+      raf = requestAnimationFrame(scroll);
+    };
+    grab.addEventListener('pointerdown', e => {
+      e.preventDefault(); grab.setPointerCapture(e.pointerId);
+      b.classList.add('moving'); last = null; px = e.clientX; y = e.clientY; raf = requestAnimationFrame(scroll);
+    });
+    grab.addEventListener('pointermove', e => { if (b.classList.contains('moving')) { px = e.clientX; y = e.clientY; over(px, y); } });
+    const drop = () => { if (!b.classList.contains('moving')) return; b.classList.remove('moving'); cancelAnimationFrame(raf); change(); };
+    grab.addEventListener('pointerup', drop); grab.addEventListener('pointercancel', drop);
+
+    // Drag the corner to resize: width moves in 48ths of the row (about 2% each), height in steps of 10 px.
+    const grip = c.querySelector('.grip');
+    let from = null;
+    grip.addEventListener('pointerdown', e => {
+      e.preventDefault(); grip.setPointerCapture(e.pointerId);
+      from = { x: e.pageX, y: e.pageY, w: width(id), h: b.getBoundingClientRect().height, row: dash.getBoundingClientRect().width };
+      b.classList.add('moving');
+    });
+    grip.addEventListener('pointermove', e => {
+      if (!from) return;
+      const dx = e.pageX - from.x, m = mode();
+      if (m === 'big') state.w[id] = clamp(from.w + Math.round(dx / ((from.row + GAP) / COLS)), MINW, COLS);
+      else if (m === 'mid' && Math.abs(dx) > from.row / 5) widen(id, dx);
+      state.h[id] = clamp(Math.round((from.h + e.pageY - from.y) / 10) * 10, MINH, MAXH);
+      apply();
+    });
+    const let_go = () => { if (from) { from = null; b.classList.remove('moving'); change(); } };
+    grip.addEventListener('pointerup', let_go); grip.addEventListener('pointercancel', let_go);
+  }
+
+  const edit = document.createElement('button');
+  edit.type = 'button'; edit.className = 'edit'; edit.textContent = 'Edit layout';
+  document.querySelector('header').appendChild(edit);
+  function editing(on) {
+    if (on && !dash.querySelector('.cover')) boxes.forEach(addCover);
+    document.body.classList.toggle('editing', on);
+    bar.hidden = !on;
+    edit.textContent = on ? 'Done' : 'Edit layout';
+    apply();
+  }
+  edit.addEventListener('click', () => editing(!document.body.classList.contains('editing')));
+  document.getElementById('donelayout').addEventListener('click', () => editing(false));
+  document.getElementById('resetlayout').addEventListener('click', () => {
+    try { localStorage.removeItem(KEY); localStorage.removeItem('huat.beta.layout.1'); } catch (e) {}
+    state = load(); apply();
+  });
+  hiddenList.addEventListener('click', e => {
+    const id = e.target.closest('button[data-show]')?.dataset.show;
+    if (id) { state.hidden = state.hidden.filter(x => x !== id); change(); }
+  });
+  addEventListener('resize', () => { if (document.body.classList.contains('editing')) apply(); });
+  apply();
+})();
+</script>
+
+<script>
+// Price tape: drag it sideways to look back at what has scrolled past; it carries on by itself when let go.
+// Each price on the tape is moved by its own animation. Dragging pauses them and winds them all back or forward by
+// the distance dragged; letting go starts them again.
+(function () {
+  var tape = document.getElementById('tape'), drag = null, moved = false;
+  if (!tape) return;
+  function movers() {
+    var area = window.tapeParts && window.tapeParts.get(tape);
+    if (!area || !area.getAnimations) return [];
+    return area.getAnimations().filter(function (a) {
+      var el = a.effect && a.effect.target;
+      return el && el.classList && el.classList.contains('ticker-item');
+    });
+  }
+  tape.addEventListener('pointerdown', function (e) {
+    if (e.button) return;
+    var list = movers();
+    if (!list.length) return;
+    // how far one full lap is, and how long it takes: that gives the time to wind per pixel dragged
+    var ends = list[0].effect.getKeyframes().map(function (k) { return parseFloat((/translateX\((-?[\d.]+)px\)/.exec(k.transform || '') || [])[1]); });
+    var lap = list[0].effect.getTiming().duration, far = ends[ends.length - 1] - ends[0];
+    if (!(lap > 0) || !far) return;
+    drag = { x: e.clientX, list: list, lap: lap, perPx: lap / far,
+             from: list.map(function (a) { return a.currentTime || 0; }) };
+    moved = false;
+  });
+  window.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x;
+    if (!moved && Math.abs(dx) < 4) return;   // a click, not a drag
+    moved = true;
+    tape.classList.add('dragging');
+    drag.list.forEach(function (a, i) {
+      var t = drag.from[i] + dx * drag.perPx;
+      // Never below zero: on letting go the browser would jump such a ticker back to its start and leave the
+      // others where they are, which tears the tape apart. A whole lap further on looks exactly the same.
+      while (t < 0) t += drag.lap;
+      if (a.playState === 'running') a.pause();
+      a.currentTime = t;
+    });
+  });
+  function letGo() {
+    if (!drag) return;
+    if (moved) drag.list.forEach(function (a) { a.play(); });
+    tape.classList.remove('dragging');
+    drag = null;
+  }
+  window.addEventListener('pointerup', letGo);
+  window.addEventListener('pointercancel', letGo);
+  // a drag that ends on a price must not count as a click on its link
+  tape.addEventListener('click', function (e) { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
+  tape.addEventListener('dragstart', function (e) { e.preventDefault(); }, true);
+
+  // Even spacing. The tape gives every price a slot of the same width, sized for the longest text it could ever
+  // hold, with the text at the slot's left edge; short prices then leave a wide gap. This centres each price in its
+  // slot and narrows the slots to fit the longest price actually showing. (The slots must stay equal in width, that
+  // is how the tape works out its movement, so the gaps come out close to even rather than identical.)
+  var MARGIN = 30, slotNow = 0, slotMax = 0, seen = 0;   // MARGIN: room around the longest price (the slot's own 16 px of padding plus some air)
+  function tidy() {
+    var parts = window.tapeParts, area = parts && parts.get(tape);
+    var belt = area && area.querySelector('tv-infinite-ticker'), items = area ? area.querySelectorAll('.ticker-item') : [];
+    if (!belt || !items.length || drag) return false;
+    var widest = 0, narrowest = Infinity, ready = 0;
+    items.forEach(function (item) {
+      var piece = item.querySelector('tv-ticker-chart-item'), inside = piece && parts.get(piece), row = inside && inside.querySelector('#info');
+      if (!row || !row.children.length) return;
+      if (!inside.querySelector('style[data-huat]')) {
+        var s = document.createElement('style');
+        s.setAttribute('data-huat', '');
+        s.textContent = '#info { justify-content: center; }';
+        inside.appendChild(s);
+      }
+      var left = Infinity, right = -Infinity;
+      for (var i = 0; i < row.children.length; i++) {
+        var b = row.children[i].getBoundingClientRect();
+        if (b.width) { left = Math.min(left, b.left); right = Math.max(right, b.right); }
+      }
+      // counted only once the whole text is there: the percent change arrives a moment after the price
+      var price = row.querySelector('tv-price-with-change'), shown = price && parts.get(price);
+      if (shown && shown.textContent.indexOf('%') > -1 && right - left > 60) {
+        widest = Math.max(widest, right - left); narrowest = Math.min(narrowest, right - left); ready++;
+      }
+    });
+    if (ready < items.length) return false;   // some prices have not arrived yet
+    if (widest - narrowest < 1) return false;   // all the same width: still the grey placeholders shown while loading
+    if (Math.abs(widest - seen) > 1) { seen = widest; return false; }   // still settling: act only on two readings that agree
+    if (!slotMax) slotMax = parseInt(belt.getAttribute('dimension'), 10) || 320;   // the tape's own slot width: never go wider
+    var slot = Math.max(180, Math.min(slotMax, Math.ceil(widest) + MARGIN));
+    if (belt.getAttribute('dimension') !== String(slotNow) || Math.abs(slot - slotNow) > 6) {   // first time, the tape reset it, or the prices grew or shrank
+      if (Math.abs(slot - slotNow) > 6) slotNow = slot;
+      belt.setAttribute('dimension', slotNow);
+      belt.style.setProperty('--td', slotNow + 'px');
+    }
+    return true;
+  }
+  // often while the page loads (prices and fonts arrive in steps), then now and then in case a price gains a digit
+  var tries = 0, early = setInterval(function () { tidy(); if (++tries > 120) clearInterval(early); }, 500);
+  setInterval(tidy, 10000);
+})();
+
+// "Since bottom" in the Crypto tile: the page is rebuilt often, but counting from the visitor's own clock keeps the
+// number of days right in a tab that has been left open.
+(function () {
+  document.querySelectorAll('[data-since]').forEach(function (el) {
+    function show() {
+      var now = new Date(), n = Math.round((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - Date.parse(el.getAttribute('data-since'))) / 864e5);
+      if (n >= 0) el.textContent = n + (n === 1 ? ' day' : ' days');
+    }
+    show();
+    setInterval(show, 600000);
+  });
+})();
+
+// Market hours: worked out from the visitor's own clock, no data needed.
+// [name, time zone, trading sessions in minutes after local midnight]
+(function () {
+  const MARKETS = [
+    ['New York', 'America/New_York', [[570, 960]]],
+    ['London', 'Europe/London', [[480, 990]]],
+    ['Frankfurt', 'Europe/Berlin', [[540, 1050]]],
+    ['Tokyo', 'Asia/Tokyo', [[540, 690], [750, 930]]],
+    ['Hong Kong', 'Asia/Hong_Kong', [[570, 720], [780, 960]]],
+    ['Shanghai', 'Asia/Shanghai', [[570, 690], [780, 900]]],
+    ['Singapore', 'Asia/Singapore', [[540, 720], [780, 1020]]],
+    ['Sydney', 'Australia/Sydney', [[600, 960]]]
+  ];
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const table = document.getElementById('hours');
+  const span = mins => mins >= 1440 ? Math.floor(mins / 1440) + 'd ' + Math.floor(mins % 1440 / 60) + 'h'
+                     : mins >= 60 ? Math.floor(mins / 60) + 'h ' + String(mins % 60).padStart(2, '0') + 'm' : mins + 'm';
+  function state(zone, sessions) {
+    const parts = {};
+    new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date()).forEach(p => parts[p.type] = p.value);
+    const day = DAYS.indexOf(parts.weekday), now = +parts.hour * 60 + +parts.minute;
+    const weekday = d => d >= 1 && d <= 5;
+    const time = parts.hour + ':' + parts.minute;
+    if (weekday(day)) {
+      for (const [open, close] of sessions) if (now >= open && now < close) return { time, cls: 'up', word: 'Open', next: 'closes in ' + span(close - now) };
+      if (now >= sessions[0][0] && now < sessions[sessions.length - 1][1]) {
+        const reopen = sessions.find(s => s[0] > now)[0];
+        return { time, cls: 'mid', word: 'Lunch', next: 'reopens in ' + span(reopen - now) };
+      }
+    }
+    for (let ahead = 0; ahead < 8; ahead++) {
+      if (!weekday((day + ahead) % 7)) continue;
+      if (ahead > 0 || sessions[0][0] > now) return { time, cls: 'dim', word: 'Closed', next: 'opens in ' + span(ahead * 1440 + sessions[0][0] - now) };
+    }
+    return { time, cls: 'dim', word: 'Closed', next: '' };
+  }
+  function draw() {
+    table.querySelectorAll('tr.m').forEach(r => r.remove());
+    for (const [name, zone, sessions] of MARKETS) {
+      const s = state(zone, sessions), row = table.insertRow();
+      row.className = 'm';
+      row.innerHTML = '<td class="l">' + name + '</td><td>' + s.time + '</td><td class="l ' + s.cls + '"><i class="dot"></i>' + s.word + '</td><td class="l dim">' + s.next + '</td>';
+    }
+  }
+  draw();
+  setInterval(draw, 30000);
+})();
+</script>

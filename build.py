@@ -29,6 +29,9 @@ import requests
 
 HERE = Path(__file__).resolve().parent
 SRC, OUT = HERE / "src", HERE / "site"
+# A second copy of the pages, for trying out a different look without touching the main site. It is built with the
+# same data and published under /beta. Delete the folder and the beta pages are gone at the next build.
+BETA_SRC, BETA_PATH = HERE / "src-beta", "beta"
 UA = {"User-Agent": "finance-dashboard-static-build/1.0 (python-requests)"}
 SITE_NAME = "huat.fi"
 TAB_NAME = "huat"              # what the browser tab says
@@ -701,14 +704,14 @@ def clean(file: str) -> str:
     return "./" if file == "index.html" else file.removesuffix(".html")
 
 
-def render(file: str, title: str, body: str, built: str) -> str:
+def render(file: str, title: str, body: str, built: str, src: Path = SRC, url: str = SITE_URL, tab: str = TAB_NAME) -> str:
     nav = "".join(f'<a href="{clean(f)}"{" class=on" if f == file else ""}>{escape(label)}</a>' for f, label, _ in PAGES if f != "index.html")
-    canonical = SITE_URL + "/" + ("" if file == "index.html" else clean(file))
-    base = (SRC / "base.html").read_text(encoding="utf-8")
+    canonical = url + "/" + ("" if file == "index.html" else clean(file))
+    base = (src / "base.html").read_text(encoding="utf-8")
     # A short fingerprint of the stylesheet goes into its link, so browsers fetch the new one as soon as it changes.
-    css_version = hashlib.sha1((SRC / "style.css").read_bytes()).hexdigest()[:8]
+    css_version = hashlib.sha1((src / "style.css").read_bytes()).hexdigest()[:8]
     # Browser tab: just "huat" on the home page, "huat · Price chart" and so on elsewhere, so every tab starts with the name.
-    tab_title = TAB_NAME if file == "index.html" else f"{TAB_NAME} · {title}"
+    tab_title = tab if file == "index.html" else f"{tab} · {title}"
     return (base.replace("{{tab_title}}", escape(tab_title)).replace("{{site}}", SITE_NAME).replace("{{nav}}", nav)
             .replace("{{css_version}}", css_version).replace("{{body_class}}", ' class="wide"' if file in WIDE else "")
             .replace("{{canonical}}", canonical).replace("{{content}}", body).replace("{{built}}", built))
@@ -738,23 +741,28 @@ def main():
     }
     if OUT.exists():
         shutil.rmtree(OUT)
-    OUT.mkdir()
-    for name in ["style.css", *ICONS]:
-        shutil.copy(SRC / name, OUT / name)
+    # the main pages, then the beta copy if there is one: (where the pages come from, where they go, address, tab name)
+    sets = [(SRC, OUT, SITE_URL, TAB_NAME)]
+    if BETA_SRC.is_dir():
+        sets.append((BETA_SRC, OUT / BETA_PATH, f"{SITE_URL}/{BETA_PATH}", f"{TAB_NAME} beta"))
+    for src, out, url, tab in sets:
+        out.mkdir()
+        for name in ["style.css", *ICONS]:
+            shutil.copy(src / name, out / name)
+        for file, _, title in PAGES:
+            body = (src / file).read_text(encoding="utf-8")
+            for k, v in tokens.items():
+                body = body.replace(k, v)
+            html = render(file, title, body, built, src, url, tab)
+            left = re.findall(r"\{\{[a-z_]+\}\}", html)
+            if left:
+                sys.exit(f"{src.name}/{file}: unfilled placeholder {left[0]}")
+            (out / file).write_text(html, encoding="utf-8")
     (OUT / ".nojekyll").write_text("", encoding="utf-8")
-    for file, _, title in PAGES:
-        body = (SRC / file).read_text(encoding="utf-8")
-        for k, v in tokens.items():
-            body = body.replace(k, v)
-        html = render(file, title, body, built)
-        left = re.findall(r"\{\{[a-z_]+\}\}", html)
-        if left:
-            sys.exit(f"{file}: unfilled placeholder {left[0]}")
-        (OUT / file).write_text(html, encoding="utf-8")
     if onchain_fetched and os.environ.get("GITHUB_OUTPUT"):   # tells the workflow to keep the refreshed figures for the next run
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
             f.write("onchain_refreshed=true\n")
-    print(f"Built {len(PAGES)} pages in {OUT}  (yield curve {curve['curves'][0]['date']}; built {built})")
+    print(f"Built {len(PAGES)} pages{' and their beta copies' if len(sets) > 1 else ''} in {OUT}  (yield curve {curve['curves'][0]['date']}; built {built})")
 
 
 if __name__ == "__main__":

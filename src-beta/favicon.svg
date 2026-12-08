@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<title>huat kueh</title>
+<polygon points="13,38 51,38 46,60 18,60" fill="#f6e2bd"/>
+<line x1="20.5" y1="40" x2="23" y2="60" stroke="#c9a676" stroke-width="1.8"/>
+<line x1="26.5" y1="40" x2="27.5" y2="60" stroke="#c9a676" stroke-width="1.8"/>
+<line x1="32" y1="40" x2="32" y2="60" stroke="#c9a676" stroke-width="1.8"/>
+<line x1="37.5" y1="40" x2="36.5" y2="60" stroke="#c9a676" stroke-width="1.8"/>
+<line x1="43.5" y1="40" x2="41" y2="60" stroke="#c9a676" stroke-width="1.8"/>
+<rect x="9" y="28" width="46" height="14" rx="7" fill="#d92f68"/>
+<ellipse cx="32" cy="19" rx="11.5" ry="14" fill="#ff86aa"/>
+<ellipse cx="19" cy="26" rx="13" ry="13.5" fill="#f0477c"/>
+<ellipse cx="45" cy="26" rx="13" ry="13.5" fill="#f0477c"/>
+<ellipse cx="14.5" cy="19" rx="4" ry="2.6" fill="#ffc3d5"/>
+</svg>
