@@ -714,7 +714,7 @@ def render(file: str, title: str, body: str, built: str, src: Path = SRC, url: s
     tab_title = tab if file == "index.html" else f"{tab} · {title}"
     return (base.replace("{{tab_title}}", escape(tab_title)).replace("{{site}}", SITE_NAME).replace("{{nav}}", nav)
             .replace("{{css_version}}", css_version).replace("{{body_class}}", ' class="wide"' if file in WIDE else "")
-            .replace("{{canonical}}", canonical).replace("{{content}}", body).replace("{{built}}", built))
+            .replace("{{canonical}}", canonical).replace("{{home_class}}", " class=on" if file == "index.html" else "").replace("{{content}}", body).replace("{{built}}", built))
 
 
 def main():

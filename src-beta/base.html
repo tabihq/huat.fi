@@ -10,6 +10,10 @@
 <meta name="description" content="A free market dashboard: price charts, stock screens, economic calendar, US yield curve, bond calculator and currency board. No sign-up, no ads.">
 <meta name="robots" content="noindex">
 <link rel="canonical" href="{{canonical}}">
+<!-- Beta only: the three typefaces of the terminal design, loaded from Google Fonts (named in the privacy note below). -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@400;500;600;700&amp;family=Wix+Madefor+Display:wght@600;700&amp;display=swap">
 <link rel="stylesheet" href="style.css?v={{css_version}}">
 <script>
 // Old links that end in .html still open; this tidies the address bar to the clean form (/chart.html -> /chart).
@@ -34,19 +38,36 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 });
 </script>
+<script>
+// The clock in the top bar: the time now in UTC, ticking every second.
+document.addEventListener('DOMContentLoaded', function () {
+  var el = document.getElementById('clock'), M = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  function two(n) { return ('0' + n).slice(-2); }
+  function tick() {
+    var d = new Date();
+    el.textContent = two(d.getUTCDate()) + ' ' + M[d.getUTCMonth()] + ' ' + two(d.getUTCFullYear() % 100) + ' ' + two(d.getUTCHours()) + ':' + two(d.getUTCMinutes()) + ':' + two(d.getUTCSeconds()) + ' UTC';
+  }
+  if (el) { tick(); setInterval(tick, 1000); }
+  // On a phone the row of tabs scrolls sideways: bring the tab of the page being read into view.
+  var bar = document.querySelector('header nav'), on = bar && bar.querySelector('a.on');
+  if (on) bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+});
+</script>
 </head>
 <body{{body_class}}>
 <header>
   <a class="brand" href="./">{{site}}</a><a class="beta" href="../" title="This is the beta copy, where new designs are tried. Click for the main site.">beta</a>
-  <nav>{{nav}}</nav>
+  <span class="status"><b>Live</b><i class="wide" aria-hidden="true">|</i><span class="wide">Desk: homies</span><i aria-hidden="true">|</i><time id="clock" title="The time now in UTC, the clock markets and data releases are quoted in"></time></span>
+  <nav><a href="./"{{home_class}}>Markets</a>{{nav}}</nav>
 </header>
 <main>
 {{content}}
 </main>
 <footer>
+  <p class="bar"><b>{{site}} terminal</b><span>EQ FX CM FI CR</span><span>Beta design</span><span>Built {{built}}</span></p>
   <p><b>Not investment advice.</b> This site is for information and learning only. Data comes from the sources named on each page and can be late, revised or wrong; check anything important at the source before acting on it.</p>
   <p>Yield curve: U.S. Department of the Treasury. Exchange rates: European Central Bank euro reference rates, via the Frankfurter API; cross rates are calculated from them. Fed rate odds: prices on Kalshi (if they cannot be read, this site's own estimate from US Treasury bill rates and the New York Fed's overnight rate). Bitcoin on-chain figures: realized price, coin supply and daily prices from <a href="https://coinmetrics.io" rel="noopener nofollow" target="_blank">Coin Metrics</a> community data (CC BY-NC 4.0); CVDD and balanced price are worked out by this site from those and from <a href="https://bgeometrics.com" rel="noopener nofollow" target="_blank">BGeometrics</a> data; block height from mempool.space. Market panels, charts, stock screener and calendar: TradingView widgets. Headlines: public posts on Bluesky and on public Telegram channels, or a list on X shown with X's own embed. Pages last rebuilt {{built}}.</p>
-  <p>Privacy: this site sets no cookies and collects nothing. If you rearrange the home page, the layout is kept in your own browser and sent nowhere. The chat on the home page runs through ntfy.sh, which is contacted only once you open the chat; what you write there is public and is kept for about 12 hours. The market panels, chart, stock screener and calendar are loaded from TradingView, the headlines on the home page from Bluesky, and the pages are served by the hosting company, so each of them can see your IP address, as with any website. If you open the X list tab on the home page, X is contacted too and may set its own cookies.</p>
+  <p>Privacy: this site sets no cookies and collects nothing. If you rearrange the home page, the layout is kept in your own browser and sent nowhere. The chat on the home page runs through ntfy.sh, which is contacted only once you open the chat; what you write there is public and is kept for about 12 hours. This beta copy loads its typefaces from Google Fonts. The market panels, chart, stock screener and calendar are loaded from TradingView, the headlines on the home page from Bluesky, and the pages are served by the hosting company, so each of them can see your IP address, as with any website. If you open the X list tab on the home page, X is contacted too and may set its own cookies.</p>
 </footer>
 </body>
 </html>

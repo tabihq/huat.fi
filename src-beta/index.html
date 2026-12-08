@@ -68,7 +68,7 @@
   </section>
 
   <section class="box tall" data-id="map" style="--w:16">
-    <div class="box-h"><b>S&amp;P 500 by sector</b><span class="tag">15 min late</span></div>
+    <div class="box-h"><b>S&amp;P 500 by sector</b><span class="tag late">15 min late</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
         <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
@@ -80,7 +80,7 @@
   </section>
 
   <section class="box tall" data-id="mov" style="--w:12">
-    <div class="box-h"><b>US movers</b><span class="tag">15 min late</span></div>
+    <div class="box-h"><b>US movers</b><span class="tag late">15 min late</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
         <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
@@ -524,7 +524,7 @@
 // Edit layout: move, resize and hide tiles. The layout is kept in this browser (localStorage) and sent nowhere.
 // Tiles are reordered with the CSS "order" property, never moved in the page, so the live panels do not reload.
 (function () {
-  const KEY = 'huat.beta.layout.2', GAP = 10, COLS = 48, MINW = 6, MINH = 120, MAXH = 1600;   // widths are in 48ths of the row
+  const KEY = 'huat.beta.layout.2', GAP = 4, COLS = 48, MINW = 6, MINH = 120, MAXH = 1600;   // widths are in 48ths of the row
   const dash = document.querySelector('.dash'), bar = document.getElementById('editbar'), hiddenList = document.getElementById('hiddenlist');
   const boxes = [...dash.querySelectorAll('.box')], ids = boxes.map(b => b.dataset.id), byId = {}, base = {};
   boxes.forEach(b => { byId[b.dataset.id] = b; base[b.dataset.id] = +b.style.getPropertyValue('--w') || 16; });
