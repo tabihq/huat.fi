@@ -11,25 +11,44 @@
 // A click in the tape arrives as ?tvwidgetsymbol=EXCHANGE:TICKER on the page the visitor was on.
 window.TEST_LIMIT = 40000;
 var w, d, wait = Pages.wait;
+function click(name) {   // what the tape component does when a price is clicked: its documented "tv-link-open" event
+  var ev = new w.CustomEvent('tv-link-open', { cancelable: true, bubbles: true, composed: true, detail: { context: { symbol: name }, href: 'https://www.tradingview.com/' } });
+  return !d.getElementById('tape').dispatchEvent(ev);   // true when the page took the click itself
+}
 test('where a clicked name goes', async function (t) {
   w = await Pages.open('/_dev/bond?mock=1'); d = w.document;
-  var T = w.HuatTape;
-  t.eq([T.pageName('/beta/research'), T.pageName('/beta/trade.html'), T.pageName('/beta/'), T.target('research'), T.target('screener'), T.target('portfolio'), T.target('trade'), T.target('bond'), T.target('')], ['research', 'trade', 'beta', 'research', 'research', 'research', 'trade', 'chart', 'chart'], 'each page gives its own address, the others give the Chart page');
-  t.eq([T.route('chart', 'CAPITALCOM:VIX'), T.route('chart', 'nasdaq:nvda')], [{ query: '?t=CAPITALCOM%3AVIX' }, { query: '?t=NASDAQ%3ANVDA' }], 'Chart takes the name as it is');
-  t.eq([T.route('research', 'NASDAQ:NVDA'), T.route('trade', 'NASDAQ:NVDA'), T.route('trade', 'COINBASE:BTCUSD')], [{ query: '?s=NVDA' }, { query: '?s=NVDA' }, { query: '?s=BTC' }], 'Research and Trade take the ticker');
-  t.eq([T.route('research', 'CAPITALCOM:VIX'), T.route('research', 'COINBASE:BTCUSD'), T.route('trade', 'OANDA:XAUUSD')], [{ go: 'chart?t=CAPITALCOM%3AVIX&from=research' }, { go: 'chart?t=COINBASE%3ABTCUSD&from=research' }, { go: 'chart?t=OANDA%3AXAUUSD&from=trade' }], 'a name the page has nothing for goes on to the Chart page');
-  t.eq([T.route('research', '<script>'), T.route('trade', ''), T.route('chart', 'A:B:C')], [null, null, null], 'anything that is not a symbol is ignored');
-  var box = d.querySelector('.tape-f'), cfg = { symbols: { length: Number(box.getAttribute('data-names')) }, largeChartUrl: box.getAttribute('data-opens') };
-  t.ok(box.parentNode.tagName === 'BODY' && box.previousElementSibling.tagName === 'HEADER' && cfg.symbols.length === 23 && /\/chart$/.test(cfg.largeChartUrl), 'the tape is on a page that is not Chart, Research or Trade, and opens the Chart page: ' + cfg.largeChartUrl);
+  var T = w.HuatTape, yes = function () { return true; }, no = function () { return false; };
+  function to(page, name, traded) { var x = T.dest(page, name, traded); return x && [x.page, x.value, x.here]; }
+  t.eq([to('bond', 'NASDAQ:NVDA'), to('index', 'nyse:jpm'), to('screener', 'NASDAQ:AAPL'), to('research', 'NASDAQ:AAPL')], [['research', 'NVDA', false], ['research', 'JPM', false], ['research', 'AAPL', false], ['research', 'AAPL', true]], 'a company opens Research from any page');
+  t.eq([to('bond', 'CAPITALCOM:VIX'), to('research', 'OANDA:XAUUSD'), to('portfolio', 'COINBASE:BTCUSD'), to('index', 'FX:EURUSD')], [['chart', 'CAPITALCOM:VIX', false], ['chart', 'OANDA:XAUUSD', false], ['chart', 'COINBASE:BTCUSD', false], ['chart', 'FX:EURUSD', false]], 'anything else opens its chart');
+  t.eq([to('chart', 'NASDAQ:NVDA'), to('chart', 'CAPITALCOM:VIX')], [['chart', 'NASDAQ:NVDA', true], ['chart', 'CAPITALCOM:VIX', true]], 'Chart keeps every click');
+  t.eq([to('trade', 'NASDAQ:NVDA', yes), to('trade', 'COINBASE:BTCUSD', yes), to('trade', 'NASDAQ:NVDA', no), to('trade', 'OANDA:XAUUSD', no)], [['trade', 'NVDA', true], ['trade', 'BTC', true], ['chart', 'NASDAQ:NVDA', false], ['chart', 'OANDA:XAUUSD', false]], 'Trade keeps a name the desk trades and charts the rest');
+  t.eq([T.dest('research', '<script>'), T.dest('trade', ''), T.dest('chart', 'A:B:C')], [null, null, null], 'anything that is not a symbol is left to TradingView');
+  t.eq([T.address(T.dest('bond', 'NASDAQ:NVDA'), true), T.address(T.dest('research', 'CAPITALCOM:VIX'), true), T.address(T.dest('bond', 'CAPITALCOM:VIX'), false)], ['research?s=NVDA&mock=1', 'chart?t=CAPITALCOM%3AVIX&from=research', 'chart?t=CAPITALCOM%3AVIX'], 'the address a click loads in the same tab');
+  var tape = d.getElementById('tape'), names = tape.getAttribute('symbols').split(',');
+  t.ok(tape.localName === 'tv-ticker-tape' && tape.parentNode.className === 'tape' && tape.parentNode.previousElementSibling.tagName === 'HEADER', 'the tape sits right under the header, outside the page column');
+  t.ok(names.length === 26 && names.indexOf('FX:EURUSD') > 0 && names.indexOf('FX:USDJPY') > 0 && names.indexOf('OANDA:USDSGD') > 0 && names.indexOf('NASDAQ:NVDA') > 0, 'one list of 26 names, with the three currency pairs');
+  t.ok(click('NOT A SYMBOL') === false, 'a click the page does not understand is not taken over');
 });
-test('the pages read the clicked name', async function (t) {
+test('the pages show a clicked name without leaving', async function (t) {
+  w = await Pages.open('/_dev/research?mock=1&s=NVDA'); d = w.document;
+  await wait(600);
+  w.__same = true;
+  t.ok(click('NASDAQ:AAPL'), 'Research takes a click on a company');
+  await wait(600);
+  t.eq([w.__same, d.getElementById('rs-sym').textContent], [true, 'AAPL'], 'and shows it in place');
+  w = await Pages.open('/_dev/trade?mock=1&s=NVDA'); d = w.document;
+  await wait(600);
+  w.__same = true;
+  click('COINBASE:BTCUSD'); await wait(600);
+  t.eq([w.__same, w.location.search.indexOf('s=BTC') >= 0], [true, true], 'Trade loads a coin the desk trades in place');
+  click('NASDAQ:AAPL'); await wait(600);
+  t.eq([w.__same, w.location.search.indexOf('s=AAPL') >= 0], [true, true], 'and a share the desk trades');
   w = await Pages.open('/_dev/research?mock=1&tvwidgetsymbol=NASDAQ%3AAAPL'); d = w.document;
   await wait(600);
-  t.eq([w.location.search, d.getElementById('rs-sym').textContent, /\/research$/.test(d.querySelector('.tape-f').getAttribute('data-opens'))], ['?s=AAPL&mock=1', 'AAPL', true], 'Research shows the company and tidies the address');
-  w = await Pages.open('/_dev/trade?mock=1&tvwidgetsymbol=COINBASE%3ABTCUSD'); d = w.document;
-  await wait(600);
-  t.eq([w.location.search.indexOf('s=BTC') >= 0, /\/trade$/.test(d.querySelector('.tape-f').getAttribute('data-opens'))], [true, true], 'Trade shows the instrument');
-  // The hand-over to the Chart page and the Markets page load TradingView's own frames, so they are checked by hand.
+  t.eq([w.location.search, d.getElementById('rs-sym').textContent], ['?s=AAPL&mock=1', 'AAPL'], 'an address from the earlier tape still works');
+  // Markets (its panels load TradingView's own frames, too slow for a test), leaving for another page (a company clicked on Bond calc, an index clicked on Research) and the real click and
+  // drag inside TradingView's component are checked by hand in a browser.
   t.eq(Pages.errors, [], 'no script errors on the pages');
 });
 </script>

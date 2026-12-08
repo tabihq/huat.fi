@@ -436,6 +436,7 @@
     $('tr-star').addEventListener('click', function () { var now = picker.value(); if (now) U.watchlist.toggle(now); });
     $('tr-watch').addEventListener('click', function (e) { var b = e.target.closest('button[data-sym]'); if (b) show(b.getAttribute('data-sym'), true); });
     U.watchlist.on(drawWatch);
+    window.HuatTapeShow = function (sym) { show(sym, true); };   // a name clicked in the price tape
     picker = U.picker($('tr-pick'), { placeholder: 'Find a stock, fund or coin', label: 'Instrument', onPick: function (i) { show(i.sym, true); } });
     typeTabs = U.tabs($('tr-type'), [{ id: 'market', label: 'Market' }, { id: 'limit', label: 'Limit' }, { id: 'stop', label: 'Stop' }], { value: s.type, label: 'Order type', onChange: function (id) {
       s.type = id;

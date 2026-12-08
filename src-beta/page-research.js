@@ -364,6 +364,7 @@
     U.sourceTag($('rs-src'));
     $('rs-watch').addEventListener('click', function () { if (s.sym) U.watchlist.toggle(s.sym); });
     U.watchlist.on(drawWatch);
+    window.HuatTapeShow = function (sym) { show(sym, true); };   // a company clicked in the price tape
     picker = U.picker($('rs-pick'), { placeholder: 'Find a company', label: 'Company', onPick: function (i) { show(i.sym, true); } });
     viewTabs = U.tabs($('rs-view'), [{ id: 'annual', label: 'Annual' }, { id: 'quarterly', label: 'Quarterly' }, { id: 'ttm', label: '12 months' }], { value: 'annual', label: 'Periods', onChange: function (id) {
       if (id === 'ttm' && !(s.doc && ttmAll(s.doc).length)) { viewTabs.set(s.view); return; }

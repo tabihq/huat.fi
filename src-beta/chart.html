@@ -32,6 +32,7 @@ If a ticker is not found, add its exchange, for example <code>NASDAQ:AAPL</code>
   }
   const q = new URLSearchParams(location.search);
   if (q.get('t')) { sym.value = clean(q.get('t')); cmp.value = clean(q.get('c') || ''); }
+  window.HuatTapeShow = function (name) { sym.value = clean(name); load(); var n = document.getElementById('tape-note'); if (n) n.remove(); };   // a name clicked in the price tape
   document.getElementById('f').addEventListener('submit', e => { e.preventDefault(); load(); });
   load();
 })();
