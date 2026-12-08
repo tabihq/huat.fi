@@ -38,7 +38,7 @@
       if (m.hrefTitle) name.title = m.hrefTitle;
     }
     var what = fill(h('span', 'cf-what'), [name]);
-    if (m.tag) { var tag = h('span', 'cf-tag', m.tag); tag.id = 'cf-rank'; what.appendChild(tag); }
+    if (m.tag) { var tag = h('span', 'cf-tag', m.tag); tag.id = 'cf-tag'; what.appendChild(tag); }
     var age = h('span', 'cf-age', m.fresh || '');
     age.id = 'cf-age';
     if (m.freshTitle) age.title = m.freshTitle;

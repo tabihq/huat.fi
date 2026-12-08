@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Company figures on the Chart page</title>
+<link rel="stylesheet" href="/_src/style.css">
+<style>body { padding: 16px; font-family: ui-monospace, Consolas, monospace; }</style>
+<h1>Company figures on the Chart page</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script src="pages.js"></script>
+<script>
+// The Chart page shows a company's key figures in the cells beside the Ticker box. They must be the very figures
+// the Research page shows for the same company, so the first test reads both pages and compares. The pages run on
+// mock=1: nothing is asked of anybody outside, and the company files are the site's own.
+window.TEST_LIMIT = 40000;
+var wait = Pages.wait;
+function cards(doc, sel) {   // every card as [label, figure, small line, colour of the small line]
+  return Array.prototype.map.call(doc.querySelectorAll(sel), function (c) {
+    var s = c.querySelector('.s');
+    return [c.querySelector('.k').textContent, c.querySelector('.v').textContent, s.textContent.trim(), /(^| )up( |$)/.test(s.className) ? 'up' : /(^| )down( |$)/.test(s.className) ? 'down' : ''];
+  });
+}
+async function research(sym) {   // the eight cards of the Research page for one company
+  var w = await Pages.open('/_dev/research?mock=1&s=' + sym), d = w.document;
+  for (var k = 0; k < 100 && (/^Loading/.test(d.getElementById('rs-msg').textContent) || d.querySelectorAll('#rs-kpis .card').length < 8); k++) await wait(50);
+  return cards(d, '#rs-kpis .card');
+}
+async function chart(query) {
+  var w = await Pages.open('/_dev/chart?mock=1' + query), d = w.document;
+  await shown(d);
+  return w;
+}
+async function shown(d) {        // waits until the cells have their figures, or are hidden
+  await wait(60);
+  for (var k = 0; k < 100 && !d.getElementById('cf').hidden && d.getElementById('cf-px') && d.getElementById('cf-px').textContent === '\u2014'; k++) await wait(50);
+}
+
+test('the same eight figures as the Research page', async function (t) {
+  var there = await research('NVDA'), w = await chart('&t=NASDAQ:NVDA'), d = w.document, K = w.HuatCompany;
+  function id(x) { return d.getElementById(x); }
+  function all(list) { return list.map(K.tickerOf); }
+  t.eq(all(['NASDAQ:AAPL', 'nyse:brk.b', 'AAPL', 'BATS:NVDA', 'AMEX:SPY', ' msft ']), ['AAPL', 'BRK.B', 'AAPL', 'NVDA', 'SPY', 'MSFT'], 'a name on a US exchange, or typed without an exchange, can be a share');
+  var not = ['COINBASE:BTCUSD', 'BTCUSD', 'FX:EURUSD', 'EURUSD', 'LSE:SHEL', 'XETR:SAP', 'TVC:USOIL', 'CAPITALCOM:VIX', 'NASDAQ:TOOLONG', 'NASDAQ:A1', 'A:B:C', '', null, undefined, '<b>'];
+  t.eq(all(not), not.map(function () { return ''; }), 'coins, currencies, other exchanges and nonsense are not');
+  t.eq(there.length, 8, 'the Research page has its eight cards');
+  var here = cards(d, '#cf-cards .card:not(.cf-id)');
+  t.eq(here.map(function (c) { return c.slice(1); }), there.map(function (c) { return c.slice(1); }), 'the cells give the same figures, the same changes and the same colours');
+  t.eq(here.map(function (c) { return c[0]; }), there.map(function (c) { return c[0] === 'Earnings per share, diluted' ? 'EPS, diluted' : c[0]; }), 'under the same labels, one of them shortened');
+  t.ok(there.every(function (c) { return c[1] !== '\u2014' && / vs FY\d\d$/.test(c[2]); }), 'and for this company all eight are there, each against the year before');
+  var name = id('cf-name'), credit = id('cf-credit'), file = await (await fetch('/_src/research/NVDA.json')).json(), last = file.annual[file.annual.length - 1];
+  t.eq([id('cf').hidden, id('cf').getAttribute('data-kind'), name.textContent, name.getAttribute('href'), name.getAttribute('target'), id('cf-tag').textContent], [false, 'company', file.name, 'research?s=NVDA&mock=1', null, 'NVDA'],
+    'the first cell names the company, and the name opens it on the Research page in this tab');
+  t.ok(id('cf-px').textContent.indexOf(last.label + ' to ') === 0 && id('cf-sub').textContent === file.sector && /^collected \d/.test(id('cf-age').textContent), 'with the fiscal year the figures are for, the industry, and when they were collected');
+  t.eq([credit.textContent, credit.getAttribute('href') === file.filingsUrl, /^https:\/\/www\.sec\.gov\//.test(credit.getAttribute('href')), !!id('cf-sim')], ['SEC filings', true, true, false], 'the source is named and links to the company\'s filings at the SEC');
+  t.ok(Array.prototype.every.call(d.querySelectorAll('#cf-cards .card'), function (c) { return c.title.length > 30; }), 'every cell explains itself on hover');
+  if (d.fonts && d.fonts.ready) await d.fonts.ready;
+  await wait(300);
+  var cells = d.querySelectorAll('#cf-cards .card'), top = d.querySelector('.ch-top'), main = d.querySelector('main');
+  var cut = Array.prototype.filter.call(d.querySelectorAll('#cf-cards .k, #cf-cards .v, #cf-cards .s'), function (e) { return e.scrollWidth > e.clientWidth; }).map(function (e) { return e.textContent; });
+  t.eq([cells.length, Array.prototype.every.call(cells, function (c) { return c.offsetHeight === 50; }), cut], [9, true, []], 'nine cells of the same small height, no text cut off');
+  t.near(parseFloat(main.style.getPropertyValue('--cf-h')), top.offsetHeight - id('f').offsetHeight, 1, 'the chart is told how much height they add');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
+
+test('other names: a coin, a bank, a foreign filer, a fund', async function (t) {
+  var w = await chart(''), d = w.document, main = d.querySelector('main');
+  function id(x) { return d.getElementById(x); }
+  async function submit(name) { id('sym').value = name; id('f').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await shown(d); }
+  t.eq([id('cf').hidden, id('cf-tag').textContent, id('sym').value], [false, 'AAPL', 'AAPL'], 'the page opens on Apple, typed without an exchange, and shows its figures');
+  w.HuatTapeShow('COINBASE:BTCUSD'); await shown(d);
+  t.eq([id('cf').getAttribute('data-kind'), id('cf-name').textContent, !!id('cf-k-rev')], ['coin', 'Bitcoin', false], 'a coin clicked in the price tape takes the cells over');
+  await submit('nasdaq:msft');
+  t.eq([id('cf').getAttribute('data-kind'), id('cf-tag').textContent, !!id('cf-k-rev'), d.querySelectorAll('#cf-cards .cf-moves').length], ['company', 'MSFT', true, 0], 'and a company takes them back');
+  await submit('nyse:jpm');
+  var gm = id('cf-k-gm');
+  t.eq([id('cf-tag').textContent, gm.querySelector('.v').textContent, gm.title], ['JPM', '\u2014', 'Banks, brokers and insurers do not report this line.'], 'a bank shows a dash with the reason');
+  t.ok(!/NaN|Infinity|undefined|null/.test(id('cf').textContent), 'and no broken numbers');
+  await submit('nasdaq:asml');
+  t.ok(/^EUR [\d.]+B$/.test(id('cf-k-rev').querySelector('.v').textContent) && / \u00b7 figures in EUR$/.test(id('cf-sub').textContent), 'a foreign filer: amounts carry its currency, and the first cell says so');
+  await submit('nyse:brk.b');
+  t.eq([id('cf').hidden, id('cf-tag').textContent, id('cf-name').getAttribute('href')], [false, 'BRK.B', 'research?s=BRK.B&mock=1'], 'a ticker with a dot finds its file');
+  await submit('amex:spy');
+  t.eq([id('cf').hidden, main.style.getPropertyValue('--cf-h')], [true, '0px'], 'a fund has no company figures: no cells, and the chart has its height back');
+  await submit('lse:msft');
+  t.eq(id('cf').hidden, true, 'the same letters on an exchange outside the US are another company: no cells');
+  var real = w.fetch;
+  w.fetch = function () { return Promise.reject(new Error('offline')); };
+  try {
+    await submit('nasdaq:tsla');
+    t.eq([id('cf').hidden, id('cf-cards').hidden, /figures for TSLA could not be loaded/.test(id('cf-msg').textContent)], [false, true, true], 'a file that cannot be read: one line says so');
+  } finally { w.fetch = real; }
+  await submit('nasdaq:tsla');
+  t.eq([id('cf-cards').hidden, id('cf-tag').textContent, id('cf-k-rev').querySelector('.v').textContent !== '\u2014'], [false, 'TSLA', true], 'and pressing Show again loads it');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
+</script>
+</html>

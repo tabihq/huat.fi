@@ -85,7 +85,7 @@ test('asking CoinGecko', async function (t) {
     answers.push({ status: 200, body: [Object.assign({ image: 'https://example.invalid/coin.png', roi: { times: 3 } }, BTC), ETH] }, { status: 200, body: { data: { total_market_cap: { usd: 2e12 } } } });
     await C.show('COINBASE:BTCUSD');
     t.eq(asked, [MARKETS + 'btc,eth,sol,xrp' + REST, 'https://api.coingecko.com/api/v3/global'], 'two requests: the coin together with the coins of the price tape, and the value of all coins');
-    t.eq([id('cf').hidden, id('cf-name').textContent, id('cf-rank').textContent, id('cf-px').textContent, id('cf-sub').textContent], [false, 'Bitcoin', 'Rank #1', '$50,000', 'average price \u00b7 24h $49,000 \u2013 $51,000'],
+    t.eq([id('cf').hidden, id('cf-name').textContent, id('cf-tag').textContent, id('cf-px').textContent, id('cf-sub').textContent], [false, 'Bitcoin', 'Rank #1', '$50,000', 'average price \u00b7 24h $49,000 \u2013 $51,000'],
       'the first cell says which coin it is, its rank, its average price and the day\'s range');
     t.eq([plain().length, plain()[0].querySelector('.s').textContent, id('cf-cards').querySelectorAll('.cf-moves b').length, id('cf-name').getAttribute('href')], [6, '50.0% of all crypto', 4, 'https://www.coingecko.com/en/coins/bitcoin'],
       'then six figures and the price changes; the name opens the coin\'s page on CoinGecko');
@@ -95,7 +95,7 @@ test('asking CoinGecko', async function (t) {
     await C.show('KRAKEN:XBTUSD');
     t.eq(asked.length, 2, 'the same coin on another exchange asks nothing');
     await C.show('COINBASE:ETHUSD');
-    t.eq([asked.length, id('cf-name').textContent, id('cf-rank').textContent, id('cf-cards').hidden, id('cf-age').textContent.indexOf('not refreshed')], [2, 'Ethereum', 'Rank #2', false, -1], 'a coin of the price tape came with the first answer: a click on it asks nothing');
+    t.eq([asked.length, id('cf-name').textContent, id('cf-tag').textContent, id('cf-cards').hidden, id('cf-age').textContent.indexOf('not refreshed')], [2, 'Ethereum', 'Rank #2', false, -1], 'a coin of the price tape came with the first answer: a click on it asks nothing');
     var k = kept();
     t.eq([Object.keys(k.coins).sort(), k.total.usd, k.coins.BTC.c.market_cap, 'image' in k.coins.BTC.c, 'roi' in k.coins.BTC.c], [['BTC', 'ETH'], 2e12, 1e12, false, false], 'the answers are kept in this tab, and only the fields the cells use');
 
@@ -145,7 +145,7 @@ test('the Chart page', async function (t) {
   function submit(name) { id('sym').value = name; id('f').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); }
   function extra() { return top.offsetHeight - id('f').offsetHeight; }   // the height the cells add to the top row
   function cut() { return Array.prototype.filter.call(d.querySelectorAll('#cf-cards .k, #cf-cards .v, #cf-cards .s, #cf-cards .cf-what, #cf-cards .cf-fig'), function (e) { return e.scrollWidth > e.clientWidth; }).map(function (e) { return e.textContent; }); }
-  t.eq([box.hidden, id('cf-name').textContent, id('cf-rank').textContent, id('cf-px').textContent, id('cf-sub').textContent], [false, 'Bitcoin', 'Rank #1', '$50,000', 'average price \u00b7 24h $49,000 \u2013 $51,000'],
+  t.eq([box.hidden, id('cf-name').textContent, id('cf-tag').textContent, id('cf-px').textContent, id('cf-sub').textContent], [false, 'Bitcoin', 'Rank #1', '$50,000', 'average price \u00b7 24h $49,000 \u2013 $51,000'],
     'a coin gets its cells: first the coin itself with its rank, average price and the day\'s range');
   t.eq(texts('#cf-cards .card:not(.cf-id) > .k'), ['Market cap', 'Fully diluted', 'Volume, 24h', 'Circulating', 'All-time high', 'All-time low', 'Price change'], 'then seven more cells');
   t.eq(texts('#cf-cards .card:not(.cf-id) > .v'), ['$1T', '$1.05T', '$40B', '20M BTC', '$100,000 -50.0%', '$50.00'], 'their figures');
