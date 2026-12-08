@@ -3,9 +3,11 @@
 //
 // The figures are read by the visitor's browser from CoinGecko's free public API: no key, no account, and nothing of
 // CoinGecko's is kept in this repository. CoinGecko's terms ask for the credit "Powered by CoinGecko" beside its data,
-// in text of size 10 or larger: it is in the strip's first line (chart.html) and has to stay there. Requests are kept
-// few: one when a coin is shown, then one every two minutes while the page is in view, and a longer pause after an
-// error. The value of all coins together, for the "share of all crypto", is asked for at most every ten minutes.
+// in text of size 10 or larger: it is at the end of the coin's line (chart.html) and has to stay there. Requests are
+// kept few, because the free service allows a network only a handful a minute: one when a coin is shown, which
+// brings the coins of the price tape along, then one every two minutes while the page is in view. Answers are kept
+// in the browser tab, so turning pages or going back to a coin asks nothing new. The value of all coins together,
+// for the "share of all crypto", is asked for at most every ten minutes.
 //
 // A page with mock=1 in its address (the tests) contacts nobody: it shows made-up figures, marked as simulated.
 //
@@ -18,7 +20,6 @@
   var F = window.HuatUI && window.HuatUI.fmt;
   if (!F) return;                                   // ui.js is loaded before this file
   var API = 'https://api.coingecko.com/api/v3';
-  var EVERY = 120000, AFTER_ERROR = 300000, TOTAL_AGE = 600000, PATIENCE = 12000;
   var mock = /(^|[?&])mock=1(&|$)/.test(String(location.search));
 
   // ---- which names are coins. TradingView writes a name as EXCHANGE:PAIR. On a crypto exchange every pair counts;
@@ -125,47 +126,101 @@
       price_change_percentage_24h_in_currency: -0.5, price_change_percentage_7d_in_currency: 3, price_change_percentage_30d_in_currency: -8, price_change_percentage_1y_in_currency: -20 }
   }, MOCK_TOTAL = 2000000000000;
 
-  // ---- asking CoinGecko
+  // ---- what CoinGecko last said, kept in this browser tab only (sessionStorage), so that turning pages or going
+  // back to a coin asks nothing new. An answer is used as it is for two minutes. When CoinGecko cannot be reached, an
+  // answer up to an hour old is still shown, with its time. Only the fields the strip uses are kept, and made-up
+  // figures never are.
+  var STORE = 'huat.coin.1', FRESH = 120000, KEEP = 3600000, TOTAL_AGE = 600000, RETRY = 60000, AFTER_ERROR = 300000, PATIENCE = 12000;
+  var FIELDS = ['id', 'symbol', 'name', 'current_price', 'market_cap', 'market_cap_rank', 'fully_diluted_valuation', 'total_volume', 'high_24h', 'low_24h',
+    'circulating_supply', 'total_supply', 'max_supply', 'ath', 'ath_change_percentage', 'ath_date', 'atl', 'atl_date', 'last_updated', 'price_change_percentage_24h',
+    'price_change_percentage_24h_in_currency', 'price_change_percentage_7d_in_currency', 'price_change_percentage_30d_in_currency', 'price_change_percentage_1y_in_currency'];
+  var kept = null;   // { coins: { BTC: { at, c } }, total: { at, usd } }
+  function memory() {
+    if (kept) return kept;
+    kept = { coins: {}, total: null };
+    if (mock) return kept;
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(STORE) || 'null');
+      if (saved && typeof saved === 'object' && saved.coins && typeof saved.coins === 'object' && !Array.isArray(saved.coins)) kept = { coins: saved.coins, total: saved.total || null };
+    } catch (e) { /* no storage, or not ours: start empty */ }
+    return kept;
+  }
+  function remember() {
+    if (mock) return;
+    try { sessionStorage.setItem(STORE, JSON.stringify(kept)); } catch (e) { /* full or switched off: the page works without it */ }
+  }
+  function known(base) {   // the last answer for a coin, if it is not too old to show
+    var e = memory().coins[base], age = e && isNum(e.at) ? Date.now() - e.at : -1;
+    return e && e.c && typeof e.c === 'object' && age >= -60000 && age < KEEP ? e : null;
+  }
+  function totalKept() {
+    var t = memory().total, age = t && isNum(t.at) ? Date.now() - t.at : -1;
+    return t && pos(t.usd) && age >= -60000 && age < KEEP ? t : null;
+  }
+
+  // ---- asking CoinGecko. Its free service without a key allows a network only a handful of requests a minute, and
+  // turns the rest away for about half a minute. So one request brings the coin asked for and the coins of the price
+  // tape with it: a click on one of those then asks nothing.
+  var ALONG = ['BTC', 'ETH', 'SOL', 'XRP'];
   function ask(path) {
     var stop = typeof AbortController === 'function' ? new AbortController() : null;
     var timer = stop ? setTimeout(function () { stop.abort(); }, PATIENCE) : 0;
     return fetch(API + path, stop ? { signal: stop.signal } : undefined).then(function (r) {
-      if (!r.ok) { var e = new Error('CoinGecko answered ' + r.status); e.status = r.status; throw e; }
+      if (!r.ok) throw new Error('CoinGecko answered ' + r.status);
       return r.json();
     }).then(function (data) { clearTimeout(timer); return data; }, function (e) { clearTimeout(timer); throw e; });
   }
-  function readCoin(base) {
-    if (mock) return Promise.resolve(MOCK[base] ? [MOCK[base]] : []);
-    // the best-ranked coin with these letters, with its price changes over four periods, in one request
-    return ask('/coins/markets?vs_currency=usd&symbols=' + encodeURIComponent(base.toLowerCase()) + '&include_tokens=top&price_change_percentage=24h,7d,30d,1y');
+  function readCoins(base) {
+    var want = [base].concat(ALONG.filter(function (c) { return c !== base; }));
+    if (mock) return Promise.resolve(want.map(function (c) { return MOCK[c]; }).filter(Boolean));
+    // for each set of letters the best-ranked coin, with its price changes over four periods
+    return ask('/coins/markets?vs_currency=usd&symbols=' + want.join(',').toLowerCase() + '&include_tokens=top&price_change_percentage=24h,7d,30d,1y');
   }
-  var totalUsd = null, totalAt = 0;
   function readTotal() {
     if (mock) return Promise.resolve(MOCK_TOTAL);
-    if (totalUsd && Date.now() - totalAt < TOTAL_AGE) return Promise.resolve(totalUsd);
+    var t = totalKept();
+    if (t && Date.now() - t.at < TOTAL_AGE) return Promise.resolve(t.usd);
     return ask('/global').then(function (g) {
       var n = g && g.data && g.data.total_market_cap && g.data.total_market_cap.usd;
-      if (pos(n)) { totalUsd = n; totalAt = Date.now(); }
-      return totalUsd;
-    }).catch(function () { return totalUsd; });     // the share of all crypto is an extra: without it the card just says less
+      if (!pos(n)) return t ? t.usd : null;
+      memory().total = { at: Date.now(), usd: n };
+      remember();
+      return n;
+    }).catch(function () { return t ? t.usd : null; });   // the share of all crypto is an extra: without it the card just says less
   }
   function rankOf(c) { return pos(c.market_cap_rank) || Infinity; }
-  function pick(list) {                              // one coin is expected; should there be more, the best-ranked one
-    var best = null;
+  // Files an answer under each coin's letters and gives back what it held. Of two coins with the same letters the
+  // better-ranked one is kept.
+  function file(list) {
+    var got = {}, at = Date.now(), coins = memory().coins;
     (Array.isArray(list) ? list : []).forEach(function (c) {
-      if (c && typeof c === 'object' && typeof c.id === 'string' && c.id && (!best || rankOf(c) < rankOf(best))) best = c;
+      if (!c || typeof c !== 'object' || typeof c.id !== 'string' || !c.id || typeof c.symbol !== 'string') return;
+      var key = c.symbol.toUpperCase();
+      if (!/^[A-Z0-9]{2,12}$/.test(key)) return;      // only letters a chart name can have: nothing else is ever looked up
+      if (!got[key] || rankOf(c) < rankOf(got[key])) got[key] = c;
     });
-    return best;
+    Object.keys(got).forEach(function (key) {
+      var slim = {};
+      FIELDS.forEach(function (f) { if (got[key][f] !== undefined) slim[f] = got[key][f]; });
+      coins[key] = { at: at, c: slim };
+      got[key] = slim;
+    });
+    Object.keys(coins).forEach(function (key) { var e = coins[key]; if (!e || !isNum(e.at) || at - e.at >= KEEP) delete coins[key]; });   // too old to show: out
+    remember();
+    return got;
   }
 
-  // ---- the strip
-  var now = null, turn = 0;   // now: { base, coin, total, tried, wait, none, failed }; turn: an answer to an older question is dropped
+  // ---- the coin's line and the strip of cards
+  var now = null, turn = 0;   // now: { base, coin, total, tried, wait, none, failed, fails }; turn: an answer to an older question is not drawn
   function $(id) { return document.getElementById(id); }
   function h(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function fill(node, kids) { while (node.firstChild) node.removeChild(node.firstChild); kids.forEach(function (k) { node.appendChild(k); }); }
-  function size() {   // the chart gives up the height the strip takes (chart.html), so the page still fits the screen
-    var box = $('cf'), main = document.querySelector('main');
-    if (main) main.style.setProperty('--cf-h', box && !box.hidden ? box.offsetHeight + 12 + 'px' : '0px');
+  // The chart gives up the height the coin facts take (chart.html), so the page still fits the screen: the strip
+  // of cards with the 12 px under it and, on a narrow screen, the coin's line where it has wrapped under the boxes.
+  function size() {
+    var box = $('cf'), main = document.querySelector('main'), top = document.querySelector('.ch-top'), form = $('f');
+    var extra = (box && !box.hidden ? box.offsetHeight + 12 : 0) + (top && form ? Math.max(0, top.offsetHeight - form.offsetHeight) : 0);
+    if (main) main.style.setProperty('--cf-h', extra + 'px');
   }
   function card(c) {
     var d = h('div', 'card');
@@ -182,16 +237,14 @@
     fill(d, [h('div', 'k', 'Price change'), row]);
     return d;
   }
-  var SORRY = {
-    busy: 'CoinGecko is taking no more requests from your network for the moment, so the coin facts are missing. They are tried again in a few minutes.',
-    down: 'The coin facts could not be loaded: CoinGecko did not answer. They are tried again in a few minutes.'
-  };
+  var SORRY = 'The coin facts could not be loaded just now: CoinGecko did not answer, most likely because it limits how often one network may ask. They are tried again shortly.';
   function draw() {
     var box = $('cf');
-    if (!box || !now) return;
+    if (!box || !$('cf-h') || !now) return;
     var name = $('cf-name'), tag = $('cf-sym'), rank = $('cf-rank'), px = $('cf-px'), age = $('cf-age'), cards = $('cf-cards'), msg = $('cf-msg');
-    var f = now.coin ? facts(now.coin, now.total) : null, note = !f && (now.none ? 'none' : now.failed);
+    var f = now.coin ? facts(now.coin, now.total) : null, note = f ? '' : now.none ? 'none' : now.failed ? 'failed' : '';
     box.hidden = false;
+    $('cf-h').hidden = false;
     name.textContent = f && f.name ? f.name : now.base;
     if (f && f.link) name.setAttribute('href', f.link); else name.removeAttribute('href');
     tag.textContent = f && f.sym && f.sym !== name.textContent.toUpperCase() ? f.sym : '';
@@ -204,49 +257,54 @@
       fill(px, bits);
     } else px.textContent = note ? '' : 'Loading the coin facts\u2026';
     age.textContent = f && f.asOf ? 'as of ' + F.time(f.asOf).slice(0, 5) + (now.failed ? ', not refreshed' : '') : '';
-    age.title = now.failed && f ? SORRY[now.failed] : 'The time of CoinGecko\u2019s figures, on your clock';
+    age.title = now.failed && f ? SORRY : 'The time of CoinGecko\u2019s figures, on your clock';
     $('cf-sim').hidden = !mock;
     $('cf-credit').hidden = mock;                    // made-up figures are not CoinGecko's
     cards.hidden = !!note;
     if (!note) { var shown = f || facts({}, null); fill(cards, shown.cards.map(card).concat([movesCard(shown.moves)])); }
     msg.hidden = !note;
-    msg.textContent = !note ? '' : note === 'none' ? 'CoinGecko lists no coin with the letters ' + now.base + ', so there are no coin facts for this chart.' : SORRY[note];
+    msg.textContent = note === 'none' ? 'CoinGecko lists no coin with the letters ' + now.base + ', so there are no coin facts for this chart.' : note ? SORRY : '';
     size();
   }
+  function missed(cur) { cur.failed = true; cur.wait = cur.fails++ ? AFTER_ERROR : RETRY; }   // asked once more after a minute, then every five
   function load() {
     var mine = ++turn, cur = now;
     cur.tried = Date.now();
-    return Promise.all([readCoin(cur.base), readTotal()]).then(function (got) {
+    return Promise.all([readCoins(cur.base), readTotal()]).then(function (got) {
+      var filed = file(got[0]);                      // kept even when the visitor has moved on to another coin meanwhile
       if (mine !== turn) return;
-      var coin = pick(got[0]);
-      cur.failed = '';
-      cur.none = !coin;
-      cur.wait = coin ? EVERY : 3600000;             // a name CoinGecko does not know is not asked for again and again
-      if (coin) { cur.coin = coin; cur.total = got[1]; }
+      if (filed[cur.base]) { cur.coin = filed[cur.base]; cur.total = got[1]; cur.none = cur.failed = false; cur.fails = 0; cur.wait = FRESH; }
+      else if (cur.coin) missed(cur);                // the coin was in the answer before: its last figures stay, marked as not refreshed
+      else { cur.none = true; cur.failed = false; cur.wait = KEEP; }   // a name CoinGecko does not know is not asked for again and again
       draw();
-    }, function (e) {
+    }, function () {
       if (mine !== turn) return;
-      cur.failed = e && e.status === 429 ? 'busy' : 'down';
-      cur.wait = AFTER_ERROR;
+      missed(cur);
       draw();
     });
   }
   function show(tv) {
     var base = coinOf(tv), box = $('cf');
-    if (!box) return Promise.resolve();
-    if (!base) { now = null; turn++; box.hidden = true; size(); return Promise.resolve(); }
+    if (!box || !$('cf-h')) return Promise.resolve();
+    if (!base) { now = null; turn++; box.hidden = true; $('cf-h').hidden = true; size(); return Promise.resolve(); }
     if (now && now.base === base) return Promise.resolve();   // the same coin on another exchange: nothing new to ask
-    now = { base: base, coin: null, total: null, tried: 0, wait: EVERY, none: false, failed: '' };
-    draw();                                          // the empty frame at once, so the chart does not jump when the figures arrive
-    return load();
+    var last = known(base), total = totalKept();
+    turn++;                                          // an answer still on its way for the coin before is kept but not drawn
+    now = { base: base, coin: last ? last.c : null, total: mock ? MOCK_TOTAL : total ? total.usd : null, tried: last ? last.at : 0, wait: FRESH, none: false, failed: false, fails: 0 };
+    draw();                                          // at once: the last figures if there are any, else the empty frame, so the chart does not jump later
+    return last && Date.now() - last.at < FRESH ? Promise.resolve() : load();
   }
   function due() { return now && !mock && !document.hidden && Date.now() - now.tried >= now.wait; }
   setInterval(function () { if (due()) load(); }, 15000);
   document.addEventListener('visibilitychange', function () { if (due()) load(); });
-  // The strip's height changes when the window is resized (its cards wrap) and once the typefaces have arrived.
+  // The height the facts take changes when the window is resized (the cards wrap) and once the typefaces have arrived.
   if (typeof ResizeObserver === 'function') {
-    document.addEventListener('DOMContentLoaded', function () { var box = $('cf'); if (box) new ResizeObserver(function () { size(); }).observe(box); });
-  } else window.addEventListener('resize', size);
+    document.addEventListener('DOMContentLoaded', function () {
+      var watch = new ResizeObserver(function () { size(); });
+      [$('cf'), document.querySelector('.ch-top')].forEach(function (el) { if (el) watch.observe(el); });
+    });
+  }
+  window.addEventListener('resize', size);
   window.addEventListener('load', size);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(size);
 
