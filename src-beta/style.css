@@ -218,11 +218,26 @@ body.editing .box.moving { border-style: solid; border-color: var(--accent); box
 @media (max-width: 420px) { .status { display: none; } }
 
 /* Foot of the page: a one-line status bar, then the small print. */
-footer { max-width: 1200px; margin: 0 auto; padding: 0 12px 40px; color: var(--dim); font-size: 11px; line-height: 16px; border-top: 1px solid var(--line); background: var(--panel); }
+/* The foot is one line at the bottom of the window (or of the page, when the page is longer); the full sources and
+   privacy text opens with a click on that line. */
+html { height: 100%; }
+body { min-height: 100%; display: flex; flex-direction: column; }
+body > main { flex: 1 0 auto; width: 100%; box-sizing: border-box; }
+body > footer { flex: none; width: 100%; box-sizing: border-box; }
+footer summary { list-style: none; cursor: pointer; }
+footer summary::-webkit-details-marker { display: none; }
+footer summary .more { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+footer summary .more::after { content: " +"; }
+footer details[open] summary .more::after { content: " 2"; }
+footer details:not([open]) summary.bar { margin-bottom: 0; border-bottom: 0; }
+footer details[open] { padding-bottom: 28px; }
+footer summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+footer { max-width: 1200px; margin: 0 auto; padding: 0 12px; color: var(--dim); font-size: 11px; line-height: 16px; border-top: 1px solid var(--line); background: var(--panel); }
 footer p { margin: 0 0 6px; max-width: 120ch; }
 footer .bar { display: flex; flex-wrap: wrap; gap: 2px 16px; max-width: none; margin: 0 -12px 8px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--low); font: 500 11px/14px var(--mono); text-transform: uppercase; }
 footer .bar b { color: var(--accent); font-weight: 500; }
 footer .bar span:last-child { margin-left: auto; }
+footer .bar { padding-right: 120px; }   /* room for the chat tab, which sits at the bottom right */
 @media (max-width: 640px) { .widget { height: 520px; } .widget.tall { height: 600px; } main { padding: 8px; } }
 
 /* ==== desk kit: start ==== */
