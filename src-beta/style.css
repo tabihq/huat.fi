@@ -91,9 +91,12 @@ body.wide .widget { height: max(460px, calc(100vh - 230px)); }
 body.wide .widget.tall { height: max(520px, calc(100vh - 210px)); }
 
 /* Home page dashboard: a strip of live prices, then a grid of panels tiled edge to edge with 4 px between them. */
-/* The price tape: TradingView's tape component with its credit line under it. It can be dragged sideways (script in
-   tape.js), so sideways finger movement belongs to the tape and text is not selected while dragging. */
-.tape { min-height: 80px; padding-top: 11px; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--rad); background: var(--panel); margin: var(--gap) var(--gap) 0; overflow: hidden; }
+/* The price tape: TradingView's tape component as a slim strip, 48 px with its frame. tape.js trims the component to
+   fit: the prices sit in the middle of the strip, TradingView's logo keeps its corner, and the sentence TradingView
+   puts under the prices is not shown. Anything the component draws beyond the strip is cut off, so the strip keeps
+   this height whatever the component does. It can be dragged sideways (script in tape.js), so sideways finger
+   movement belongs to the tape and text is not selected while dragging. */
+.tape { height: 48px; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--rad); background: var(--panel); margin: var(--gap) var(--gap) 0; overflow: hidden; overflow: clip; }
 .tape tv-ticker-tape { display: block; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .tape tv-ticker-tape.dragging { cursor: grabbing; }
 main:has(> .dash) { padding: var(--gap); }

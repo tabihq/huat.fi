@@ -1,11 +1,14 @@
-// The price tape under the header of every page: TradingView's tape component (tv-ticker-tape) with its credit line
-// as TradingView draws it. The tape scrolls by itself and can be dragged sideways.
+// The price tape under the header of every page: TradingView's tape component (tv-ticker-tape), trimmed to a slim
+// strip. TradingView's logo, which links to TradingView, keeps its corner of the strip; the sentence the component
+// puts under the prices ("Ticker tape by TradingView") is not shown. That is the site owner's choice: to show it
+// again, take out SLIM below and give .tape in style.css its height back. The tape scrolls by itself and can be
+// dragged sideways.
 //
 // A click on a price stays in this tab and depends on the name, not on the page: a company opens Research, anything
 // else (an index, VIX, gold, a currency, a coin) opens its price chart. Two pages keep clicks to themselves: on Chart
 // every name is charted, and on Trade a name the paper desk trades is loaded in Trade. The component tells the page
 // which name was clicked with its own "tv-link-open" event, which TradingView documents for this purpose; nothing
-// lies over the tape, and the credit link is TradingView's own and is left alone.
+// lies over the tape.
 //
 // This file is loaded right after the page header, before TradingView's script, because it has to note down where
 // the component keeps its inner parts while they are being made (see "inner parts" below).
@@ -63,23 +66,47 @@
   // This notes down where each area is when it is made, and changes nothing else about how they work.
   var parts = window.tapeParts = new WeakMap();
   var make = Element.prototype.attachShadow;
-  Element.prototype.attachShadow = function (options) {
-    var area = make.call(this, options);
-    if (this.localName.indexOf('tv-') === 0) parts.set(this, area);
-    if (this.localName === 'tv-attribution-boundary') {
-      // TradingView's credit line sits 22 px under the prices: move it up 9 px, as the Markets tape always had it. It
-      // stays whole, readable and clickable. style.css then adds room above the prices so both sides are equal.
+  var tape = null;
+  // ---- the slim strip: 46 px inside its frame (.tape in style.css). The frame TradingView draws around the prices
+  // gives up its own top and bottom edge and padding, every price becomes as tall as the strip with its text in the
+  // middle, and the sentence under the prices is not shown. TradingView's logo is left where TradingView puts it.
+  // Only this page's tape is trimmed: another TradingView component on the page would keep its own look.
+  var SLIM = {
+    'tv-attribution-boundary': '.bottom-link { display: none !important; } .border { padding-block: 0 !important; border-block-width: 0 !important; }',
+    'tv-ticker-tape': '.ticker-item { block-size: 46px !important; padding-block: 7px !important; }'
+  };
+  function inTape(el) {
+    for (var n = el; n;) { if (n === tape) return true; var home = n.getRootNode ? n.getRootNode() : null; n = home && home.host; }
+    return false;
+  }
+  function slim(el, area) {   // true once the piece is known to belong to the tape and carries the rules
+    if (!tape || !area || !inTape(el)) return false;
+    if (!area.querySelector('style[data-huat-slim]')) {
       var rule = document.createElement('style');
-      rule.textContent = '.bottom-link { margin-top: -9px; position: relative; }';
+      rule.setAttribute('data-huat-slim', '');
+      rule.textContent = SLIM[el.localName];
       area.appendChild(rule);
     }
+    return true;
+  }
+  Element.prototype.attachShadow = function (options) {
+    var area = make.call(this, options), el = this;
+    if (this.localName.indexOf('tv-') === 0) parts.set(this, area);
+    // a piece made before it is put into the tape is looked at again right after, and keepSlim() below is the safety net
+    if (SLIM[this.localName] && !slim(el, area)) Promise.resolve().then(function () { slim(el, area); });
     return area;
   };
+  function keepSlim() {
+    var area = tape && parts.get(tape), frame = area && area.querySelector('tv-attribution-boundary');
+    if (area) slim(tape, area);
+    if (frame) slim(frame, parts.get(frame));
+  }
 
   // ---- the tape itself, right under the header, as wide as the window
   var header = document.querySelector('header');
   if (!header || document.getElementById('tape')) return;
-  var box = document.createElement('div'), tape = document.createElement('tv-ticker-tape');
+  var box = document.createElement('div');
+  tape = document.createElement('tv-ticker-tape');
   box.className = 'tape';
   tape.id = 'tape';
   tape.setAttribute('theme', 'dark');
@@ -201,7 +228,7 @@
   }
   if (live) {
     // often while the page loads (prices and fonts arrive in steps), then now and then in case a price gains a digit
-    var tries = 0, early = setInterval(function () { tidy(); if (++tries > 120) clearInterval(early); }, 500);
-    setInterval(tidy, 10000);
+    var tries = 0, early = setInterval(function () { keepSlim(); tidy(); if (++tries > 120) clearInterval(early); }, 500);
+    setInterval(function () { keepSlim(); tidy(); }, 10000);
   }
 })();

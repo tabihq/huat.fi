@@ -27,6 +27,7 @@ test('where a clicked name goes', async function (t) {
   t.eq([T.address(T.dest('bond', 'NASDAQ:NVDA'), true), T.address(T.dest('research', 'CAPITALCOM:VIX'), true), T.address(T.dest('bond', 'CAPITALCOM:VIX'), false)], ['research?s=NVDA&mock=1', 'chart?t=CAPITALCOM%3AVIX&from=research', 'chart?t=CAPITALCOM%3AVIX'], 'the address a click loads in the same tab');
   var tape = d.getElementById('tape'), names = tape.getAttribute('symbols').split(',');
   t.ok(tape.localName === 'tv-ticker-tape' && tape.parentNode.className === 'tape' && tape.parentNode.previousElementSibling.tagName === 'HEADER', 'the tape sits right under the header, outside the page column');
+  t.eq(Math.round(tape.parentNode.getBoundingClientRect().height), 48, 'the strip is 48 px tall, frame included');
   t.ok(names.length === 26 && names.indexOf('FX:EURUSD') > 0 && names.indexOf('FX:USDJPY') > 0 && names.indexOf('OANDA:USDSGD') > 0 && names.indexOf('NASDAQ:NVDA') > 0, 'one list of 26 names, with the three currency pairs');
   t.ok(click('NOT A SYMBOL') === false, 'a click the page does not understand is not taken over');
 });
