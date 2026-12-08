@@ -149,6 +149,38 @@
     s.bookNote = el('p', { class: 'dk-empty', hidden: true });
     box.appendChild(s.bookNote);
   }
+  // Price step of the rows: levels are merged into steps of the chosen size. Bids round down and asks round up, so a
+  // merged row never promises a better price than the book holds. The step is kept per instrument in this browser.
+  function bookSteps(price) {   // the pair's own tick, then tens of it, while a step is small against the price and at most 1000
+    var tick = Math.pow(10, -dp()), out = [tick];
+    for (var st = tick * 10; st <= 1000.0001 && st <= price * 0.02; st *= 10) out.push(st);
+    return out.map(function (x) { return Number(x.toPrecision(6)); });
+  }
+  function bookStep() {
+    var v = parseFloat(pref('step.' + s.sym)), tick = Math.pow(10, -dp());
+    return v > tick * 1.5 && v <= 1000 ? v : 0;   // 0: the book as it comes
+  }
+  function grouped(levels, step, up) {
+    if (!step) return levels;
+    var out = [], last = null;
+    levels.forEach(function (lv) {
+      var q = lv.price / step, price = Number(((up ? Math.ceil(q - 1e-9) : Math.floor(q + 1e-9)) * step).toFixed(dp()));
+      if (last && last.price === price) last.size += lv.size; else { last = { price: price, size: lv.size }; out.push(last); }
+    });
+    return out;
+  }
+  function drawSteps(price) {
+    var sel = $('tr-book-step'), steps = bookSteps(price), now = bookStep(), key = s.sym + ':' + steps.join(',');
+    if (steps.indexOf(now) < 0) now = steps[0];
+    if (sel.getAttribute('data-for') !== key) {
+      sel.setAttribute('data-for', key);
+      sel.replaceChildren.apply(sel, steps.map(function (st) { return el('option', { value: String(st), text: F.price(st, st < 1 ? dp() : 0) }); }));
+    }
+    sel.value = String(now);
+    sel.hidden = steps.length < 2;
+    return now === steps[0] ? 0 : now;
+  }
+  window.__tradeBook = { grouped: function (levels, step, up, places) { var keep = s.inst; s.inst = { priceDp: places }; try { return grouped(levels, step, up); } finally { s.inst = keep; } } };
   var bookTimer = 0;
   function bookAgain() {   // the panel changed size, or the side was switched
     clearTimeout(bookTimer);
@@ -160,23 +192,26 @@
     pref('book', b.getAttribute('data-side')); drawSide();
     if (s.lastBook) drawBook(s.lastBook);
   });
+  $('tr-book-step').addEventListener('change', function () { pref('step.' + s.sym, $('tr-book-step').value); if (s.lastBook) drawBook(s.lastBook); });
   window.addEventListener('resize', bookAgain);
   drawSide();
   function drawBook(b) {
     s.lastBook = b;
     var n = bookRoom();
     if (!s.bookRows || n !== s.bookN || s.bookShown !== bookSide()) buildBook(n);
-    var need = DEPTHS.filter(function (d) { return d >= n; })[0] || 100;
+    var top = (b.bids[0] || b.asks[0] || {}).price || 0, step = top ? drawSteps(top) : 0;
+    var g = { bids: grouped(b.bids, step, false), asks: grouped(b.asks, step, true) };
+    var need = step ? 500 : DEPTHS.filter(function (d) { return d >= n; })[0] || 100;   // merged rows need the deepest book
     if (need !== s.bookDepth && s.bookStop) watchBookAt(need);
     var max = 0, sums = { asks: [], bids: [] };
     ['asks', 'bids'].forEach(function (side) {
       var sum = 0;
-      b[side].slice(0, n).forEach(function (lv) { sum += lv.size; sums[side].push(sum); });
+      g[side].slice(0, n).forEach(function (lv) { sum += lv.size; sums[side].push(sum); });
       if (sum > max && s.bookRows[side].length) max = sum;
     });
     ['asks', 'bids'].forEach(function (side) {
       s.bookRows[side].forEach(function (r, k) {
-        var lv = b[side][k];
+        var lv = g[side][k];
         r.hidden = !lv;
         if (!lv) { r.dataset.price = ''; return; }
         r.dataset.price = String(lv.price);

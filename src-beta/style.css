@@ -458,6 +458,9 @@ button.dk-go:disabled, button.dk-go.dk-buy:disabled, button.dk-go.dk-sell:disabl
 .dk-msg.dk-bad { color: var(--down); } .dk-msg.dk-warn { color: var(--accent); } .dk-msg.dk-good { color: var(--up); }
 
 /* Order book: three columns of numbers with a depth bar behind each row */
+.box-h .tr-step { margin-left: auto; min-height: 0; height: 18px; padding: 0 2px; font: 500 10px/16px var(--mono); background: var(--high); color: var(--text); border: 1px solid var(--line); border-radius: var(--rad); }
+.box-h .tr-step[hidden] { display: none; }
+.box-h .tr-step[hidden] + .tr-side { margin-left: auto !important; }
 .box-h .tr-side { margin: 0 0 0 auto; gap: 2px; flex-wrap: nowrap; }
 .box-h .tr-side button { min-height: 0; padding: 0 6px; font: 600 10px/16px var(--ui); letter-spacing: .4px; text-transform: uppercase; }
 .dk-book { padding: 4px; font: 500 11px/14px var(--mono); font-variant-numeric: tabular-nums; }

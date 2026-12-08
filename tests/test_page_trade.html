@@ -97,6 +97,18 @@ test('the address prefills the ticket, and another instrument can be picked', as
   t.eq([levels('ask'), levels('bid')], [20, 0], 'sell only');
   d.querySelector('#tr-book-side [data-side="both"]').click(); await Pages.wait(100);
   t.eq([levels('ask'), levels('bid')], [10, 10], 'and both again');
+  var G = w.__tradeBook.grouped, L = [{ price: 100.04, size: 1 }, { price: 100.01, size: 2 }, { price: 99.98, size: 3 }, { price: 99.91, size: 4 }];
+  t.eq(G(L, 0.1, false, 2), [{ price: 100, size: 3 }, { price: 99.9, size: 7 }], 'bids merge downwards into steps of the chosen size');
+  t.eq(G(L.slice().reverse(), 0.1, true, 2), [{ price: 100, size: 7 }, { price: 100.1, size: 3 }], 'asks merge upwards');
+  var sel = d.getElementById('tr-book-step'), opts = Array.prototype.map.call(sel.options, function (o) { return o.value; });
+  t.ok(!sel.hidden && opts.length >= 2 && Number(opts[1]) === Number(opts[0]) * 10, 'the step selector offers the tick and tens of it: ' + opts.join(' '));
+  function prices(kind) { return Array.prototype.filter.call(d.querySelectorAll('#tr-book .dk-lv.dk-' + kind), function (x) { return !x.hidden; }).map(function (x) { return Number(x.dataset.price); }); }
+  sel.value = opts[opts.length - 1]; sel.dispatchEvent(new Event('change')); await Pages.wait(3000);
+  var st = Number(sel.value), bp = prices('bid'), ap = prices('ask');
+  t.ok(bp.length >= 2 && Math.abs(bp[0] - bp[1] - st) < st / 100 && ap.length >= 2 && Math.abs(Math.abs(ap[1] - ap[0]) - st) < st / 100, 'with a coarse step the rows are one step apart: ' + st + ', bids ' + bp.slice(0, 3).join(' ') + ', asks ' + ap.slice(0, 3).join(' '));
+  sel.value = opts[0]; sel.dispatchEvent(new Event('change')); await Pages.wait(200);
+  t.eq(levels('bid'), 10, 'and the finest step gives the book as it comes');
+  Object.keys(localStorage).forEach(function (k) { if (k.indexOf('huat.beta.trade.step.') === 0) localStorage.removeItem(k); });
   localStorage.removeItem('huat.beta.trade.book');
   t.eq(Pages.errors, [], 'no script errors on the page');
 });

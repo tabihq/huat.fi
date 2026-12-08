@@ -553,7 +553,7 @@
       });
     },
     quotes: function (syms) { return safe(function () { return src().quotes(symsOf(syms), true); }); },
-    book: function (sym, depth) { return safe(function () { return src().book(need(sym), depth > 0 ? Math.min(Math.floor(depth), 100) : 12, true); }); },
+    book: function (sym, depth) { return safe(function () { return src().book(need(sym), depth > 0 ? Math.min(Math.floor(depth), 500) : 12, true); }); },
     trades: function (sym, limit) { return safe(function () { return src().trades(need(sym), limit > 0 ? Math.min(Math.floor(limit), 200) : 40, true); }); },
     candles: function (sym, minutes, since) {
       return safe(function () {
@@ -563,7 +563,7 @@
       });
     },
     watch: function (syms, fn) { var w = { kind: 'quote', syms: [], fn: fn }; ready.then(function () { w.syms = symsOf(syms); }); return addWatcher(w); },
-    watchBook: function (sym, depth, fn) { return addWatcher({ kind: 'book', sym: sym, depth: depth > 0 ? Math.min(Math.floor(depth), 100) : 12, fn: fn }); },
+    watchBook: function (sym, depth, fn) { return addWatcher({ kind: 'book', sym: sym, depth: depth > 0 ? Math.min(Math.floor(depth), 500) : 12, fn: fn }); },
     watchTrades: function (sym, fn) { return addWatcher({ kind: 'trades', sym: sym, fn: fn, seen: {} }); },
     status: function () { return statusNow || computeStatus(); },
     onStatus: function (fn) { statusFns.push(fn); return function () { statusFns = statusFns.filter(function (x) { return x !== fn; }); }; }
