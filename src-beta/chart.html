@@ -6,14 +6,57 @@
   <button type="submit">Show</button>
 </form>
 
+<!-- Coin facts: shown only while the ticker is a coin, filled in by coin.js. The credit is the wording CoinGecko's terms ask for. -->
+<section class="cf" id="cf" aria-label="Coin facts" hidden>
+  <div class="cf-h">
+    <a class="cf-name" id="cf-name" rel="noopener nofollow" target="_blank" title="Open this coin's page on CoinGecko"></a>
+    <span class="tag dk-quiet" id="cf-sym" hidden></span>
+    <span class="tag dk-quiet" id="cf-rank" title="Its place by market cap among all the coins CoinGecko tracks" hidden></span>
+    <span class="cf-px" id="cf-px" title="CoinGecko's price is an average over many exchanges, so it can differ a little from the exchange charted below."></span>
+    <span class="cf-by">
+      <span id="cf-age"></span>
+      <span class="tag dk-sim" id="cf-sim" hidden>Simulated figures</span>
+      <a id="cf-credit" href="https://www.coingecko.com" rel="noopener nofollow" target="_blank">Powered by CoinGecko</a>
+    </span>
+  </div>
+  <div class="cards dk-kpis dk-8" id="cf-cards"></div>
+  <p class="note cf-msg" id="cf-msg" role="status" hidden></p>
+</section>
+
 <div class="widget"><div class="tradingview-widget-container" id="tv" style="height:100%;width:100%"></div></div>
 <p class="note">Chart by <a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank">TradingView</a>. US stock prices in this free widget are delayed. Use the toolbar on the chart for the time range, log scale and indicators.
-If a ticker is not found, add its exchange, for example <code>NASDAQ:AAPL</code> or <code>LSE:SHEL</code>.</p>
+If a ticker is not found, add its exchange, for example <code>NASDAQ:AAPL</code> or <code>LSE:SHEL</code>.
+For a coin, the figures above the chart come from <a href="https://www.coingecko.com" rel="noopener nofollow" target="_blank">CoinGecko</a> and cover all exchanges together. They follow the Ticker box, not a name changed inside the chart itself.</p>
 
+<style>
+/* Coin facts: a line with the coin's name and the credit, then a strip of figures. */
+.cf { margin-bottom: 12px; }
+.cf [hidden] { display: none; }
+.cf-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: var(--gap); }
+.cf-name { color: var(--text); font: 600 15px/20px var(--display); text-decoration: none; }
+a.cf-name[href]:hover { color: var(--accent); }
+.cf-px { color: var(--dim); font-size: 12px; line-height: 16px; }
+.cf-px b { color: var(--text); font: 500 12px/16px var(--mono); }
+.cf-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-left: auto; color: var(--dim); font: 500 11px/14px var(--mono); }
+.cf-by a { font: 400 14px/20px var(--ui); }   /* CoinGecko asks for its credit in text of size 10 or larger: do not shrink it */
+.cf-moves { grid-column: span 2; }
+.cf-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; font-variant-numeric: tabular-nums; }
+.cf-row span { display: block; color: var(--dim); font: 500 11px/14px var(--mono); text-transform: uppercase; }
+.cf-row b { display: block; font: 600 13px/20px var(--mono); }
+.cf-msg { margin: 0; }
+/* The chart gives up the height the coin facts take (coin.js measures it), so the page still fits the screen. */
+body.wide .widget { height: max(460px, calc(100vh - 230px - var(--cf-h, 0px))); }
+</style>
+
+<script src="ui.js?v={{v}}"></script>
+<script src="coin.js?v={{v}}"></script>
 <script>
 (function () {
   const box = document.getElementById('tv'), sym = document.getElementById('sym'), cmp = document.getElementById('cmp');
   const clean = s => s.trim().toUpperCase().replace(/[^A-Z0-9:._!-]/g, '').slice(0, 30);
+  const q = new URLSearchParams(location.search);
+  // A test page (mock=1 in the address) loads nothing from outside: no chart, and made-up coin facts. &tape=1 brings the live parts back.
+  const mock = q.get('mock') === '1', live = !mock || q.get('tape') === '1';
   function load() {
     const s = clean(sym.value) || 'AAPL', c = clean(cmp.value);
     const cfg = {
@@ -23,17 +66,20 @@ If a ticker is not found, add its exchange, for example <code>NASDAQ:AAPL</code>
     };
     if (c && c !== s) cfg.compareSymbols = [{ symbol: c, position: 'SameScale' }];
     box.innerHTML = '<div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>';
-    const tag = document.createElement('script');
-    tag.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
-    tag.async = true;
-    tag.text = JSON.stringify(cfg);
-    box.appendChild(tag);
-    history.replaceState(null, '', '?t=' + encodeURIComponent(s) + (c ? '&c=' + encodeURIComponent(c) : ''));
+    if (live) {
+      const tag = document.createElement('script');
+      tag.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+      tag.async = true;
+      tag.text = JSON.stringify(cfg);
+      box.appendChild(tag);
+    }
+    history.replaceState(null, '', '?t=' + encodeURIComponent(s) + (c ? '&c=' + encodeURIComponent(c) : '') + (mock ? '&mock=1' : '') + (mock && live ? '&tape=1' : ''));
+    return window.HuatCoin ? window.HuatCoin.show(s) : Promise.resolve();   // the coin facts, when the ticker is a coin
   }
-  const q = new URLSearchParams(location.search);
   if (q.get('t')) { sym.value = clean(q.get('t')); cmp.value = clean(q.get('c') || ''); }
   window.HuatTapeShow = function (name) { sym.value = clean(name); load(); var n = document.getElementById('tape-note'); if (n) n.remove(); };   // a name clicked in the price tape
   document.getElementById('f').addEventListener('submit', e => { e.preventDefault(); load(); });
-  load();
+  const ready = () => { document.documentElement.dataset.ready = '1'; };
+  load().then(ready, ready);
 })();
 </script>

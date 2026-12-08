@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Coin facts on the Chart page</title>
+<link rel="stylesheet" href="/_src/style.css">
+<style>body { padding: 16px; font-family: ui-monospace, Consolas, monospace; }</style>
+<h1>Coin facts on the Chart page</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script src="pages.js"></script>
+<script src="/_src/ui.js"></script>
+<script src="/_src/coin.js"></script>
+<script>
+// coin.js is loaded here without mock=1, so the second test can watch what it would ask CoinGecko: fetch is
+// replaced for that test and nothing leaves the machine. The last test drives the real Chart page on made-up figures.
+window.TEST_LIMIT = 40000;
+var C = window.HuatCoin, wait = Pages.wait, realFetch = window.fetch;
+var BTC = { id: 'bitcoin', symbol: 'btc', name: 'Bitcoin', current_price: 50000, market_cap: 1e12, market_cap_rank: 1, fully_diluted_valuation: 1.05e12,
+  total_volume: 4e10, high_24h: 51000, low_24h: 49000, circulating_supply: 2e7, total_supply: 2e7, max_supply: 2.1e7,
+  ath: 100000, ath_change_percentage: -50, ath_date: '2025-01-15T12:00:00.000Z', atl: 50, atl_date: '2013-07-05T12:00:00.000Z', last_updated: '2026-01-02T12:00:00.000Z',
+  price_change_percentage_24h_in_currency: 1.26, price_change_percentage_7d_in_currency: -4.5, price_change_percentage_30d_in_currency: 12, price_change_percentage_1y_in_currency: 150 };
+function rows(f) { return f.cards.map(function (c) { return [c.k, c.v, c.s]; }); }
+
+test('which names are coins', function (t) {
+  function all(list) { return list.map(C.coinOf); }
+  t.eq(all(['COINBASE:BTCUSD', 'binance:ethusdt', 'KRAKEN:XBTUSD', 'KRAKEN:XDGUSD', 'BINANCE:SOLUSDT.P', 'BITSTAMP:XRPEUR', 'BINANCE:ETHBTC', 'BYBIT:WIFUSDC', 'BINANCE:BTCFDUSD', 'KRAKEN:ZZZUSD']),
+    ['BTC', 'ETH', 'BTC', 'DOGE', 'SOL', 'XRP', 'ETH', 'WIF', 'BTC', 'ZZZ'], 'a pair on a crypto exchange is its first coin');
+  t.eq(all(['KRAKEN:DOTUSD', 'COINBASE:ARBUSD', 'BINANCE:GMTUSD', 'BINANCE:BTCTUSD', 'BINANCE:XYZFDUSD', 'COINBASE:USDTUSD', 'BINANCE:USDCUSDT', 'COINBASE:WBTCUSD', 'BINANCE:USDTTRY', 'KRAKEN:1INCHUSD']),
+    ['DOT', 'ARB', 'GMT', 'BTC', 'XYZ', 'USDT', 'USDC', 'WBTC', 'USDT', '1INCH'], 'a pair that can be read two ways is read the likely way');
+  t.eq(all(['BTCUSD', 'ETHUSDT', 'OANDA:BTCUSD', 'CRYPTOCAP:SOL', 'CRYPTOCAP:BTC.D']), ['BTC', 'ETH', 'BTC', 'SOL', 'BTC'], 'a well-known coin is recognised without a crypto exchange');
+  var not = ['AAPL', 'NASDAQ:AAPL', 'FX:EURUSD', 'EURUSD', 'OANDA:XAUUSD', 'KRAKEN:EURUSD', 'CAPITALCOM:VIX', 'FOREXCOM:SPXUSD', 'CRYPTOCAP:TOTAL', 'CRYPTOCAP:TOTAL2',
+    'CRYPTOCAP:OTHERS.D', 'AMEX:BTC', 'NASDAQ:GBTC', 'ZZZUSD', 'TVC:USOIL', 'OANDA:XCUUSD', '', null, undefined, '<b>', 'A:B:C'];
+  t.eq(all(not), not.map(function () { return ''; }), 'shares, indices, currencies, metals and nonsense are not coins');
+});
+
+test('what the strip says', function (t) {
+  var f = C.facts(BTC, 2e12);
+  t.eq(rows(f), [
+    ['Market cap', '$1T', '50.0% of all crypto'],
+    ['Fully diluted', '$1.05T', '1.05\u00d7 market cap'],
+    ['Volume, 24h', '$40B', '4.0% of market cap'],
+    ['Circulating', '20M BTC', '95.2% of 21M max'],
+    ['All-time high', '$100,000', '15 Jan 2025'],
+    ['All-time low', '$50.00', '5 Jul 2013']
+  ], 'the six figures, each with its second line');
+  t.eq(f.moves, [{ k: '24h', v: '+1.3%', tone: 'up' }, { k: '7d', v: '-4.5%', tone: 'down' }, { k: '30d', v: '+12.0%', tone: 'up' }, { k: '1y', v: '+150%', tone: 'up' }], 'the price over four periods');
+  t.eq([f.name, f.sym, f.rank, f.link, f.price, f.range, f.asOf], ['Bitcoin', 'BTC', 'Rank #1', 'https://www.coingecko.com/en/coins/bitcoin', '$50,000', '$49,000 \u2013 $51,000', Date.UTC(2026, 0, 2, 12)], 'the first line: name, letters, rank, page, average price, day range, time');
+  t.eq(f.cards.map(function (c) { return c.n || ''; }), ['', '', '', '', '-50.0%', ''], 'how far the price is below its high stands beside the high');
+  t.ok(f.cards.every(function (c) { return c.title.length > 30; }), 'every figure explains itself on hover');
+  t.eq(rows(C.facts(BTC, null))[0][2], '', 'without the value of all coins the share is left out');
+  t.eq([rows(C.facts({ symbol: 'eth', circulating_supply: 1.2e8, total_supply: 1.2e8, max_supply: null }))[3], rows(C.facts({ symbol: 'abc', circulating_supply: 3e8, total_supply: 1e9 }))[3]],
+    [['Circulating', '120M ETH', 'no maximum supply'], ['Circulating', '300M ABC', '30.0% of 1B total']], 'supply without a maximum');
+  t.eq([C.facts({ current_price: 0.4321 }).price, C.facts({ current_price: 0.00001234 }).price, C.facts({ current_price: 12.5 }).price], ['$0.4321', '$0.00001234', '$12.50'], 'small prices keep four figures');
+  t.eq(C.facts({ price_change_percentage_24h: -2 }).moves[0], { k: '24h', v: '-2.0%', tone: 'down' }, 'the day\'s change is taken from either field');
+  var none = C.facts({}, null);
+  t.eq([none.cards.map(function (c) { return c.v; }), none.moves.map(function (m) { return m.v + m.tone; }), none.name, none.rank, none.link, none.range, none.asOf],
+    [['\u2014', '\u2014', '\u2014', '\u2014', '\u2014', '\u2014'], ['\u2014', '\u2014', '\u2014', '\u2014'], '', '', '', '', null], 'nothing known: dashes, never a made-up zero');
+  t.eq([rows(C.facts({ market_cap: 0, market_cap_rank: 1250, fully_diluted_valuation: 5e6 }, 2e12))[0], C.facts({ market_cap_rank: 1250 }).rank], [['Market cap', '\u2014', ''], 'Rank #1,250'], 'a market cap of zero means not reported');
+  t.eq(C.facts({ id: 'a b/../c', name: 'X' }).link, 'https://www.coingecko.com/en/coins/a%20b%2F..%2Fc', 'the link cannot leave CoinGecko\'s coin pages');
+});
+
+test('asking CoinGecko', async function (t) {
+  var page = new DOMParser().parseFromString(await (await realFetch('/_src/chart.html')).text(), 'text/html');
+  document.head.appendChild(document.importNode(page.querySelector('style'), true));   // the strip and its styles exactly as the Chart page has them
+  document.body.appendChild(document.importNode(page.getElementById('cf'), true));
+  var asked = [], answers = [];
+  function id(x) { return document.getElementById(x); }
+  window.fetch = function (url) {
+    asked.push(String(url));
+    var a = answers.shift();
+    if (!a || a instanceof Error) return Promise.reject(a || new Error('no answer prepared'));
+    return Promise.resolve({ ok: a.status === 200, status: a.status, json: function () { return Promise.resolve(a.body); } });
+  };
+  try {
+    t.eq(C.mock, false, 'this page is not on made-up figures');
+    answers.push({ status: 200, body: [BTC] }, { status: 200, body: { data: { total_market_cap: { usd: 2e12 } } } });
+    await C.show('COINBASE:BTCUSD');
+    t.eq(asked, ['https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&symbols=btc&include_tokens=top&price_change_percentage=24h,7d,30d,1y', 'https://api.coingecko.com/api/v3/global'],
+      'two requests: the coin, and the value of all coins');
+    t.eq([id('cf').hidden, id('cf-name').textContent, id('cf-rank').textContent, id('cf-cards').querySelectorAll('.card').length, id('cf-cards').querySelector('.s').textContent], [false, 'Bitcoin', 'Rank #1', 7, '50.0% of all crypto'], 'the strip is filled in');
+    var credit = id('cf-credit');
+    t.eq([credit.hidden, credit.textContent, credit.getAttribute('href'), id('cf-sim').hidden], [false, 'Powered by CoinGecko', 'https://www.coingecko.com', true], 'CoinGecko is credited in its own words, with a link');
+    t.ok(parseFloat(getComputedStyle(credit).fontSize) >= 14, 'and the credit is at least 14 px, which is over the size 10 CoinGecko asks for');
+    await C.show('KRAKEN:XBTUSD');
+    t.eq(asked.length, 2, 'the same coin on another exchange asks nothing');
+    answers.push({ status: 429, body: {} });
+    await C.show('COINBASE:ETHUSD');
+    t.eq([asked.length, id('cf-cards').hidden, id('cf-msg').hidden, /no more requests/.test(id('cf-msg').textContent), id('cf-name').textContent], [3, true, false, true, 'ETH'], 'turned away by CoinGecko: one line says so, and the total is not asked for twice');
+    answers.push(new Error('offline'));
+    await C.show('COINBASE:SOLUSD');
+    t.eq([id('cf-cards').hidden, /did not answer/.test(id('cf-msg').textContent)], [true, true], 'no connection: one line says so');
+    answers.push({ status: 200, body: [] });
+    await C.show('KRAKEN:ZZZUSD');
+    t.eq([id('cf-cards').hidden, /no coin with the letters ZZZ/.test(id('cf-msg').textContent)], [true, true], 'a coin CoinGecko does not list: one line says so');
+    answers.push({ status: 200, body: [{ id: 'low', symbol: 'evil', name: 'Small one', market_cap_rank: 900 }, { id: 'x y', symbol: '<i>', name: '<img src=x onerror=alert(1)>', market_cap_rank: 3, current_price: 1 }] });
+    await C.show('KRAKEN:EVILUSD');
+    t.eq([id('cf-name').textContent, id('cf-name').getAttribute('href'), id('cf').querySelectorAll('img, i').length, id('cf-msg').hidden],
+      ['<img src=x onerror=alert(1)>', 'https://www.coingecko.com/en/coins/x%20y', 0, true], 'of two coins the better-ranked one is shown, and whatever CoinGecko sends is shown as plain text');
+    await C.show('NASDAQ:AAPL');
+    t.eq([id('cf').hidden, asked.length], [true, 6], 'a share hides the strip and asks nothing');
+  } finally { window.fetch = realFetch; }
+});
+
+test('the Chart page', async function (t) {
+  var w = await Pages.open('/_dev/chart?mock=1&t=COINBASE:BTCUSD'), d = w.document, box = d.getElementById('cf'), main = d.querySelector('main');
+  function id(x) { return d.getElementById(x); }
+  function texts(sel) { return Array.prototype.map.call(d.querySelectorAll(sel), function (e) { return e.textContent; }); }
+  function submit(name) { id('sym').value = name; id('f').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); }
+  t.eq([box.hidden, id('cf-name').textContent, id('cf-sym').textContent, id('cf-rank').textContent], [false, 'Bitcoin', 'BTC', 'Rank #1'], 'a coin gets the strip');
+  t.eq(texts('#cf-cards .card .k'), ['Market cap', 'Fully diluted', 'Volume, 24h', 'Circulating', 'All-time high', 'All-time low', 'Price change'], 'seven cards');
+  t.eq(texts('#cf-cards .card .v'), ['$1T', '$1.05T', '$40B', '20M BTC', '$100,000 -50.0%', '$50.00'], 'their figures');
+  t.eq(texts('#cf-cards .cf-row b'), ['+1.3%', '-4.5%', '+12.0%', '+150%'], 'the four price changes');
+  t.eq([id('cf-sim').hidden, id('cf-credit').hidden], [false, true], 'made-up figures are marked as simulated and are not credited to CoinGecko');
+  t.ok(/\$50,000/.test(id('cf-px').textContent) && /\$49,000 \u2013 \$51,000/.test(id('cf-px').textContent), 'the first line has the average price and the day\'s range');
+  var cards = d.querySelectorAll('#cf-cards .card'), strip = id('cf-cards').getBoundingClientRect();
+  t.ok(strip.height < 80 && cards[6].offsetWidth > cards[0].offsetWidth * 1.9, 'on a wide screen the cards share one row and the price changes take two places');
+  if (d.fonts && d.fonts.ready) await d.fonts.ready;   // the typefaces change the height of a line of text a little
+  await wait(300);
+  t.near(parseFloat(main.style.getPropertyValue('--cf-h')), box.offsetHeight + 12, 1, 'the chart is told how much height the strip takes');
+  var chart = d.querySelector('.widget').offsetHeight;
+  t.near(chart, Math.max(460, w.innerHeight - 230 - box.offsetHeight - 12), 1, 'and gives up exactly that much');
+  t.eq(w.location.search, '?t=COINBASE%3ABTCUSD&mock=1', 'the address keeps the test mode');
+  t.eq(d.querySelectorAll('script[src*="tradingview"]').length, 0, 'a test page loads nothing from TradingView');
+  w.HuatTapeShow('COINBASE:ETHUSD'); await wait(150);
+  t.eq([id('cf-name').textContent, texts('#cf-cards .card .s')[3]], ['Ethereum', 'no maximum supply'], 'a coin clicked in the price tape replaces the first');
+  submit('nasdaq:aapl'); await wait(150);
+  t.eq([box.hidden, main.style.getPropertyValue('--cf-h')], [true, '0px'], 'a share has no coin facts');
+  t.ok(d.querySelector('.widget').offsetHeight >= chart, 'and the chart has its height back');
+  submit('kraken:zzzusd'); await wait(150);
+  t.eq([box.hidden, id('cf-cards').hidden, id('cf-msg').hidden, /ZZZ/.test(id('cf-msg').textContent)], [false, true, false, true], 'a coin with no figures gets one line that says so');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
+</script>
+</html>
