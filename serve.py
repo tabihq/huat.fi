@@ -12,10 +12,17 @@ import sys
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parent / "site"
+# Two extra folders, served on your own computer only and never part of the published site:
+#   /_tests/  the self-checks of the beta scripts (tests/)        /_src/  the beta scripts as they are being edited (src-beta/)
+LOCAL = {"/_tests/": Path(__file__).resolve().parent / "tests", "/_src/": Path(__file__).resolve().parent / "src-beta"}
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def translate_path(self, path):
+        plain = path.split("?")[0].split("#")[0]
+        for prefix, folder in LOCAL.items():
+            if plain.startswith(prefix):
+                return str(folder / plain[len(prefix):].replace("..", ""))
         full = super().translate_path(path)
         if not os.path.exists(full) and os.path.isfile(full + ".html"):
             return full + ".html"

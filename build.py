@@ -1,6 +1,8 @@
 """Builds the public finance dashboard as plain web pages in ./site (no server needed to host them).
 
-    python build.py
+    python build.py                             fetch the data and build every page
+    python build.py --offline                   build again with the data saved by the last full build (no downloads)
+    python build.py --offline --only trade.html rewrite just the named page(s) and the scripts and styles beside them
 
 Only data that may be republished is used:
   - US Treasury daily par yield curve (treasury.gov, official CSV)
@@ -12,6 +14,7 @@ The home-page market panels, charts, stock screener and economic calendar are Tr
 widgets (they load their data themselves, so no prices are stored or republished by this site).
 Nothing in this folder contains personal details; keep it that way, because the whole folder is public once published.
 """
+import argparse
 import csv
 import hashlib
 import io
@@ -46,6 +49,12 @@ PAGES = [  # (file, nav label, page title)
     ("curve.html", "Yield curve", "US Treasury yield curve"),
     ("bond.html", "Bond calc", "Bond calculator"),
     ("fx.html", "Currencies", "Currency board"),
+]
+# Pages only the beta copy has: the paper-trading desk (company figures, a practice order ticket, the practice portfolio).
+BETA_PAGES = [
+    ("research.html", "Research", "Equity research"),
+    ("trade.html", "Trade", "Paper trading"),
+    ("portfolio.html", "Portfolio", "Paper portfolio"),
 ]
 
 # ---------------------------------------------------------------- yield curve (US Treasury)
@@ -695,7 +704,8 @@ def onchain_line(data: dict, now: datetime) -> str:
 # ---------------------------------------------------------------- assemble
 # Pages built around a live table or chart: they use the whole width and height of the screen.
 # The other pages keep a narrower column, which is easier to read.
-WIDE = {"index.html", "chart.html", "screener.html", "calendar.html"}
+WIDE = {"index.html", "chart.html", "screener.html", "calendar.html", "research.html", "trade.html", "portfolio.html"}
+TOKENS_FILE = HERE / ".cache" / "tokens.json"   # the data of the last full build, kept for --offline
 
 
 def clean(file: str) -> str:
@@ -704,22 +714,37 @@ def clean(file: str) -> str:
     return "./" if file == "index.html" else file.removesuffix(".html")
 
 
-def render(file: str, title: str, body: str, built: str, src: Path = SRC, url: str = SITE_URL, tab: str = TAB_NAME) -> str:
-    nav = "".join(f'<a href="{clean(f)}"{" class=on" if f == file else ""}>{escape(label)}</a>' for f, label, _ in PAGES if f != "index.html")
+def assets(src: Path) -> list[str]:
+    """The files a set of pages needs beside its HTML: the stylesheet, the tab icons and any scripts."""
+    return ["style.css", *ICONS, *sorted(p.name for p in src.glob("*.js"))]
+
+
+def copy_assets(src: Path, out: Path):
+    for name in assets(src):
+        shutil.copy(src / name, out / name)
+    if (src / "research").is_dir():   # company figures for the research page, written by refresh_research.py
+        shutil.rmtree(out / "research", ignore_errors=True)   # so a company that was dropped does not linger
+        shutil.copytree(src / "research", out / "research", dirs_exist_ok=True)
+
+
+def render(file: str, title: str, body: str, built: str, src: Path = SRC, url: str = SITE_URL, tab: str = TAB_NAME, pages: list = PAGES) -> str:
+    nav = "".join(f'<a href="{clean(f)}"{" class=on" if f == file else ""}>{escape(label)}</a>' for f, label, _ in pages if f != "index.html")
     canonical = url + "/" + ("" if file == "index.html" else clean(file))
     base = (src / "base.html").read_text(encoding="utf-8")
     # A short fingerprint of the stylesheet goes into its link, so browsers fetch the new one as soon as it changes.
     css_version = hashlib.sha1((src / "style.css").read_bytes()).hexdigest()[:8]
+    # The same for scripts: a page links them as market.js?v={{v}}, and {{v}} changes whenever any script or the stylesheet does.
+    version = hashlib.sha1(b"".join((src / name).read_bytes() for name in assets(src) if name.endswith((".js", ".css")))).hexdigest()[:8]
     # Browser tab: just "huat" on the home page, "huat · Price chart" and so on elsewhere, so every tab starts with the name.
     tab_title = tab if file == "index.html" else f"{tab} · {title}"
-    return (base.replace("{{tab_title}}", escape(tab_title)).replace("{{site}}", SITE_NAME).replace("{{nav}}", nav)
-            .replace("{{css_version}}", css_version).replace("{{body_class}}", ' class="wide"' if file in WIDE else "")
-            .replace("{{canonical}}", canonical).replace("{{home_class}}", " class=on" if file == "index.html" else "").replace("{{content}}", body).replace("{{built}}", built))
+    return (base.replace("{{content}}", body).replace("{{tab_title}}", escape(tab_title)).replace("{{site}}", SITE_NAME).replace("{{nav}}", nav)
+            .replace("{{css_version}}", css_version).replace("{{v}}", version).replace("{{body_class}}", ' class="wide"' if file in WIDE else "")
+            .replace("{{canonical}}", canonical).replace("{{home_class}}", " class=on" if file == "index.html" else "").replace("{{built}}", built))
 
 
-def main():
-    now = datetime.now(timezone.utc)
-    built = now.strftime("%d %b %Y %H:%M UTC")
+def gather(now: datetime) -> tuple[dict, str, bool]:
+    """Fetches the day's data and returns the text that fills each {{placeholder}}, the yield-curve date, and whether
+    the Bitcoin on-chain figures were fetched afresh."""
     curve = build_curve()
     fed_tag, fed_body = build_fed(now)
     onchain, onchain_fetched = onchain_data(now)
@@ -735,34 +760,60 @@ def main():
         "{{fed_tag}}": fed_tag,
         "{{fed_tile}}": fed_body,
         "{{btc_line}}": onchain_line(onchain, now),
-        # "<" is written as < so that no post text can end the script block it is placed in
-        "{{tg_posts}}": json.dumps(telegram_posts(now), ensure_ascii=False).replace("<", "\u003c"),
+        # "<" is written as \u003c so that no post text can end the script block it is placed in
+        "{{tg_posts}}": json.dumps(telegram_posts(now), ensure_ascii=False).replace("<", "\\u003c"),
         "{{built_iso}}": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    if OUT.exists():
+    return tokens, curve["curves"][0]["date"], onchain_fetched
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Builds the site into ./site.")
+    ap.add_argument("--offline", action="store_true", help="reuse the data saved by the last full build instead of fetching it again")
+    ap.add_argument("--only", nargs="+", metavar="PAGE", default=[],
+                    help="with --offline: rewrite only these pages (for example trade.html) and leave the rest of the site as it is")
+    args = ap.parse_args()
+    if args.only and not args.offline:
+        sys.exit("--only needs --offline (a full build always rewrites every page)")
+    now = datetime.now(timezone.utc)
+    if args.offline:
+        if not TOKENS_FILE.exists():
+            sys.exit("No saved data yet: run a full  python build.py  once first.")
+        saved = json.loads(TOKENS_FILE.read_text(encoding="utf-8"))
+        tokens, curve_date, built, onchain_fetched = saved["tokens"], saved["curve_date"], saved["built"], False
+    else:
+        built = now.strftime("%d %b %Y %H:%M UTC")
+        tokens, curve_date, onchain_fetched = gather(now)
+        if not os.environ.get("GITHUB_ACTIONS"):   # on your own computer only: lets --offline rebuild without downloading
+            TOKENS_FILE.parent.mkdir(exist_ok=True)
+            TOKENS_FILE.write_text(json.dumps({"tokens": tokens, "curve_date": curve_date, "built": built}, ensure_ascii=False), encoding="utf-8")
+    if OUT.exists() and not args.only:
         shutil.rmtree(OUT)
-    # the main pages, then the beta copy if there is one: (where the pages come from, where they go, address, tab name)
-    sets = [(SRC, OUT, SITE_URL, TAB_NAME)]
-    if BETA_SRC.is_dir():
-        sets.append((BETA_SRC, OUT / BETA_PATH, f"{SITE_URL}/{BETA_PATH}", f"{TAB_NAME} beta"))
-    for src, out, url, tab in sets:
-        out.mkdir()
-        for name in ["style.css", *ICONS]:
-            shutil.copy(src / name, out / name)
-        for file, _, title in PAGES:
+    # the main pages, then the beta copy if there is one: (where the pages come from, where they go, address, tab name, its pages)
+    sets = [(SRC, OUT, SITE_URL, TAB_NAME, PAGES)]
+    if BETA_SRC.is_dir():   # beta has the paper-trading pages too, placed right after the home page in its row of tabs
+        sets.append((BETA_SRC, OUT / BETA_PATH, f"{SITE_URL}/{BETA_PATH}", f"{TAB_NAME} beta", [PAGES[0], *BETA_PAGES, *PAGES[1:]]))
+    written = 0
+    for src, out, url, tab, pages in sets:
+        out.mkdir(parents=True, exist_ok=True)
+        copy_assets(src, out)
+        for file, _, title in pages:
+            if args.only and file not in args.only:
+                continue
             body = (src / file).read_text(encoding="utf-8")
             for k, v in tokens.items():
                 body = body.replace(k, v)
-            html = render(file, title, body, built, src, url, tab)
+            html = render(file, title, body, built, src, url, tab, pages)
             left = re.findall(r"\{\{[a-z_]+\}\}", html)
             if left:
                 sys.exit(f"{src.name}/{file}: unfilled placeholder {left[0]}")
             (out / file).write_text(html, encoding="utf-8")
+            written += 1
     (OUT / ".nojekyll").write_text("", encoding="utf-8")
     if onchain_fetched and os.environ.get("GITHUB_OUTPUT"):   # tells the workflow to keep the refreshed figures for the next run
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
             f.write("onchain_refreshed=true\n")
-    print(f"Built {len(PAGES)} pages{' and their beta copies' if len(sets) > 1 else ''} in {OUT}  (yield curve {curve['curves'][0]['date']}; built {built})")
+    print(f"Built {written} pages in {OUT}  (yield curve {curve_date}; data of {built}{', reused' if args.offline else ''})")
 
 
 if __name__ == "__main__":
