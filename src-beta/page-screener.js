@@ -34,8 +34,6 @@
     ['de', 'Debt/eq', 'Debt divided by shareholders\' equity', 'ratio'],
     ['end', 'Year', 'The fiscal year the figures are for', 'text']
   ];
-  var LATER = { g5: 3, gm: 3, fcf: 3, end: 3, om: 2, eps: 2, de: 2, ni: 2 };   // columns that give way first when the table is narrower than its figures: 3 goes before 2
-  function give(c) { return LATER[c[0]] ? ' sc-p' + LATER[c[0]] : ''; }
   var ICONS = {   // small drawings for the two icon buttons of a row
     chart: 'M4 3v10M2.5 5h3v5h-3zM11 2v12M9.5 4h3v7h-3z',
     trade: 'M9 1L3 9h4l-1 6 6-8H8z'
@@ -135,19 +133,27 @@
     draw();
   }
 
+  // The table keeps every column and scrolls sideways inside its panel when it is wider. Say so, and shade the pinned
+  // edge on the side where more columns wait.
+  function more() {
+    var box = $('sc-table'), wide = box.scrollWidth > box.clientWidth + 1;
+    box.classList.toggle('sc-more-l', wide && box.scrollLeft > 1);
+    box.classList.toggle('sc-more-r', wide && box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+    $('sc-more').hidden = !wide;
+  }
   function draw() {
     var from = s.page * PAGE, rows = s.shown.slice(from, from + PAGE), watched = U.watchlist.list();
     var head = el('tr', null, COLS.map(function (c, i) {
       var on = s.sort === c[0];
-      return el('th', { class: (i < 2 ? 'l' : '') + give(c), scope: 'col', title: c[2], 'aria-sort': on ? (s.dir > 0 ? 'ascending' : 'descending') : null },
+      return el('th', { class: (i < 2 ? 'l' : '') + (i ? '' : ' dk-stick'), scope: 'col', title: c[2], 'aria-sort': on ? (s.dir > 0 ? 'ascending' : 'descending') : null },
         el('button', { type: 'button', class: 'sc-sort', 'data-sort': c[0] }, c[1] + (on ? (s.dir > 0 ? ' ▲' : ' ▼') : '')));
     }), el('th', { class: 'l dk-stick-r', scope: 'col' }, el('span', { class: 'sr' }, 'Links')));
     var body = rows.map(function (r) {
       return el('tr', { 'data-sym': r.sym, class: r.traded ? 'sc-traded' : '' }, COLS.map(function (c, i) {
-        if (c[0] === 'sym') return el('th', { class: 'l', scope: 'row' }, el('button', { type: 'button', class: 'sc-star', 'data-watch': r.sym, 'aria-pressed': watched.indexOf(r.sym) >= 0, 'aria-label': 'Watchlist: ' + r.sym, title: 'Add to or take off your watchlist' }, watched.indexOf(r.sym) >= 0 ? '\u2605' : '\u2606'), r.file ? el('a', { class: 'dk-link', href: researchUrl(r) }, r.sym) : r.sym, r.traded ? el('span', { class: 'tag dk-quiet sc-tag', title: 'Can be traded with play money on the Trade page' }, 'Desk') : null);
+        if (c[0] === 'sym') return el('th', { class: 'l dk-stick', scope: 'row' }, el('button', { type: 'button', class: 'sc-star', 'data-watch': r.sym, 'aria-pressed': watched.indexOf(r.sym) >= 0, 'aria-label': 'Watchlist: ' + r.sym, title: 'Add to or take off your watchlist' }, watched.indexOf(r.sym) >= 0 ? '\u2605' : '\u2606'), r.file ? el('a', { class: 'dk-link', href: researchUrl(r) }, r.sym) : r.sym, r.traded ? el('span', { class: 'tag dk-quiet sc-tag', title: 'Can be traded with play money on the Trade page' }, 'Desk') : null);
         if (c[0] === 'name') return el('td', { class: 'l sc-name' }, el('b', null, r.name), el('span', null, r.sector));
         var v = value(r, c[0]), text = cell(r, c);
-        return el('td', { class: (c[3] === 'growth' ? U.tone(v) : '') + give(c), title: text === F.dash && i < 5 && !r.traded ? 'A price exists only for names tradable on the paper desk.' : null }, text);
+        return el('td', { class: c[3] === 'growth' ? U.tone(v) : '', title: text === F.dash && i < 5 && !r.traded ? 'A price exists only for names tradable on the paper desk.' : null }, text);
       }), el('td', { class: 'l sc-links dk-stick-r' },
         r.file ? el('a', { class: 'sc-act sc-act-res', href: researchUrl(r) }, 'Research →') : el('a', { class: 'dk-link', href: filingsUrl(r), target: '_blank', rel: 'noopener nofollow', title: 'This site has no figures page for this company yet: its filings at the SEC' }, 'Filings ↗'),
         el('a', { class: 'sc-act', href: 'chart?t=' + encodeURIComponent(r.sym), title: 'Price chart of ' + r.sym, 'aria-label': 'Price chart of ' + r.sym }, icon('chart')),
@@ -155,6 +161,7 @@
     });
     if (!rows.length) body = [el('tr', null, el('td', { class: 'dk-empty', colspan: COLS.length + 1 }, s.rows.length ? ($('sc-watch').checked && !watched.length ? 'Your watchlist is empty. Mark a company with the star next to its ticker.' : 'No company passes these filters.') : 'The list could not be loaded. Try again in a minute.'))];
     $('sc-table').replaceChildren(el('table', { class: 'dk-table' }, el('thead', null, head), el('tbody', null, body)));
+    more();
     setText($('sc-showing'), s.shown.length ? 'Showing ' + F.num(from + 1) + ' to ' + F.num(from + rows.length) + ' of ' + F.num(s.shown.length) : '');
     $('sc-prev').disabled = s.page === 0;
     $('sc-next').disabled = from + PAGE >= s.shown.length;
@@ -204,6 +211,8 @@
     $('sc-reset').addEventListener('click', function () { $('sc-filters').reset(); preset(null); s.sort = 'rev'; s.dir = -1; apply(); });
     $('sc-prev').addEventListener('click', function () { if (s.page > 0) { s.page--; draw(); } });
     $('sc-next').addEventListener('click', function () { if ((s.page + 1) * PAGE < s.shown.length) { s.page++; draw(); } });
+    $('sc-table').addEventListener('scroll', more, { passive: true });
+    window.addEventListener('resize', more);
     $('sc-table').addEventListener('click', function (e) {
       var star = e.target.closest('[data-watch]');
       if (star) { U.watchlist.toggle(star.getAttribute('data-watch')); return; }

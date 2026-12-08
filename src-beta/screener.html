@@ -23,7 +23,7 @@
   </aside>
   <section class="box" aria-label="Companies" data-id="companies" data-w="10" data-o="2">
     <div class="box-b dk-scroll" id="sc-table" style="--dk-max:none"><p class="dk-loading">Loading the list of companies.</p></div>
-    <div class="box-f sc-pages"><span id="sc-showing"></span><span><button type="button" class="ghost" id="sc-prev" disabled>Previous</button> <button type="button" class="ghost" id="sc-next" disabled>Next</button></span></div>
+    <div class="box-f sc-pages"><span><span id="sc-showing"></span><span id="sc-more" hidden> · Scroll sideways for more columns ↔</span></span><span><button type="button" class="ghost" id="sc-prev" disabled>Previous</button> <button type="button" class="ghost" id="sc-next" disabled>Next</button></span></div>
   </section>
 </div>
 <p class="note" id="sc-foot"><span id="sc-source"></span> A row opens the company's Research page when this site has its figures, otherwise its filings at the SEC. A screen is a starting list, not a recommendation.</p>
@@ -105,11 +105,14 @@
 #sc-preset-row[hidden] { display: none; }
 #sc-list { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: var(--gap); align-items: start; }
 #sc-list[hidden] { display: none; }
-/* The list has more columns than the other desk pages, so this page may grow wider; when the table still does not fit, the less important columns give way and the links stay pinned on the right. */
+/* The list has more columns than the other desk pages, so this page may grow wider. When the table still does not fit it scrolls sideways inside its panel, with the symbol pinned on the left and the links on the right. */
 body.wide main:has(> #sc-list) { max-width: 1880px; }
-#sc-list > section { container-type: inline-size; }
-@container (max-width: 1595px) { #sc-table .sc-p3 { display: none; } }
-@container (max-width: 1290px) { #sc-table .sc-p2 { display: none; } }
+#sc-table.sc-more-l .dk-stick { box-shadow: 8px 0 8px -6px rgba(0, 0, 0, .7); }
+#sc-table.sc-more-r .dk-stick-r { box-shadow: -8px 0 8px -6px rgba(0, 0, 0, .7); }
+#sc-table .dk-stick, #sc-table .dk-stick-r { z-index: 1; }
+#sc-table thead .dk-stick, #sc-table thead .dk-stick-r { z-index: 3; }
+#sc-more[hidden] { display: none; }
+@media (max-width: 760px) { #sc-table .dk-stick-r { position: static; box-shadow: none; } }   /* on a phone two pinned columns would leave no room for the figures */
 #sc-list > * { grid-column: auto; }
 .sc-pages > span { cursor: auto; }
 @media (max-width: 900px) { #sc-list { grid-template-columns: minmax(0, 1fr); } }
