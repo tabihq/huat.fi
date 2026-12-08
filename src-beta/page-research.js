@@ -280,6 +280,8 @@
     var t = $('rs-trade');
     t.href = 'trade?s=' + encodeURIComponent(s.sym) + mockQ(false);
     setText(t, 'Trade ' + s.sym);
+    $('rs-chart').href = 'chart?t=' + encodeURIComponent(s.sym);
+    $('rs-chart').title = 'Price chart of ' + s.sym + ' (TradingView)';
     document.title = s.sym + ' research · ' + document.title.replace(/^.* research · /, '');
   }
   function watch() {

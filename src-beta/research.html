@@ -8,7 +8,7 @@
       <div><dt title="The token price divided by diluted earnings per share over the last four quarters. Approximate.">Price to earnings, approx.</dt><dd id="rs-pe">&ndash;</dd></div>
       <div><dt>Latest period</dt><dd id="rs-latest">&ndash;</dd></div>
     </dl>
-    <div class="dk-tools"><span id="rs-pick"></span><span id="rs-view"></span><a class="dk-go dk-buy rs-trade" id="rs-trade" href="trade">Trade</a><span class="tag" id="rs-src"></span></div>
+    <div class="dk-tools"><span id="rs-pick"></span><span id="rs-view"></span><a class="dk-go rs-trade rs-chart" id="rs-chart" href="chart">Chart</a><a class="dk-go dk-buy rs-trade" id="rs-trade" href="trade">Trade</a><span class="tag" id="rs-src"></span></div>
   </section>
 
   <p class="note dk-full rs-line" id="rs-source"></p>
@@ -60,6 +60,8 @@
 #rs .dk-tools { flex-wrap: wrap; max-width: 100%; }
 #rs-view { display: inline-flex; flex-wrap: wrap; max-width: 100%; }
 .rs-trade { display: inline-block; width: auto; padding: 6px 14px; text-decoration: none; }
+.rs-chart { background: var(--high); border: 1px solid var(--line); color: var(--text); }
+.rs-chart:hover { border-color: var(--accent); }
 .rs-panels { margin-top: var(--gap); }
 .rs-notes { margin: var(--gap) 0 0; }
 #rs-cash table, #rs-dupont table { width: 100%; }

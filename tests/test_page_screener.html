@@ -57,10 +57,10 @@ test('filters, links and the TradingView tab', async function (t) {
   t.eq(txt('sc-showing'), all, 'reset brings everything back');
   pick('sc-q', 'nvda');
   var tr = rows()[0], links = Array.prototype.map.call(tr.querySelectorAll('a'), function (a) { return a.getAttribute('href'); });
-  t.eq([tr.dataset.sym, links], ['NVDA', ['research?s=NVDA&mock=1', 'trade?s=NVDA&mock=1', 'research?s=NVDA&mock=1']], 'a tradable name links to Research and Trade');
+  t.eq([tr.dataset.sym, links], ['NVDA', ['research?s=NVDA&mock=1', 'research?s=NVDA&mock=1', 'chart?t=NVDA', 'trade?s=NVDA&mock=1']], 'a tradable name links to Research, its chart and Trade');
   pick('sc-q', ''); $('sc-first').click(); pick('sc-rev', '3'); await wait(50);
   var plain = rows().filter(function (r) { return r.className !== 'sc-traded'; })[0], a = plain.querySelector('.sc-links a');
-  t.ok(/^https:\/\/www\.sec\.gov\/cgi-bin\/browse-edgar\?action=getcompany&CIK=\d{10}&/.test(a.getAttribute('href')) && a.target === '_blank' && plain.querySelectorAll('a').length === 1, 'any other company links to its SEC filings only');
+  t.ok(/^https:\/\/www\.sec\.gov\/cgi-bin\/browse-edgar\?action=getcompany&CIK=\d{10}&/.test(a.getAttribute('href')) && a.target === '_blank' && plain.querySelectorAll('a').length === 2 && plain.querySelectorAll('a')[1].getAttribute('href') === 'chart?t=' + plain.dataset.sym, 'any other company links to its SEC filings and its chart, not to Trade');
   $('sc-reset').click(); await wait(50);
   pick('sc-float', '0');
   var big = number(txt('sc-showing').split(' of ')[1]);

@@ -60,7 +60,7 @@ test('a large company, the views and the waterfall', async function (t) {
   t.eq(d.querySelectorAll('#rs-c-rev svg, #rs-c-wf svg, #rs-c-mar svg, #rs-c-bal svg').length, 4, 'four charts are drawn');
   t.eq(d.querySelectorAll('#rs-kpis .card').length, 8, 'eight cards');
   t.ok(/^\$[\d.]+[MBT]$/.test(txt('rs-cap')) && /^[\d,.]+$/.test(txt('rs-pe')), 'market value and price to earnings for a US dollar company');
-  t.eq($('rs-trade').getAttribute('href'), 'trade?s=NVDA&mock=1', 'the trade button');
+  t.eq([$('rs-trade').getAttribute('href'), $('rs-chart').getAttribute('href')], ['trade?s=NVDA&mock=1', 'chart?t=NVDA'], 'the trade and chart buttons');
   t.eq(d.querySelectorAll('#rs-notes li').length, doc.notes.length, 'the notes of the file are shown');
   Pages.press(w, '#rs-view', 'Quarterly');
   var q = doc.quarterly[doc.quarterly.length - 1];

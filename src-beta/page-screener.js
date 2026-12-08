@@ -127,16 +127,17 @@
       var on = s.sort === c[0];
       return el('th', { class: i < 2 ? 'l' : '', scope: 'col', title: c[2], 'aria-sort': on ? (s.dir > 0 ? 'ascending' : 'descending') : null },
         el('button', { type: 'button', class: 'sc-sort', 'data-sort': c[0] }, c[1] + (on ? (s.dir > 0 ? ' ▲' : ' ▼') : '')));
-    }), el('th', { class: 'l', scope: 'col' }, el('span', { class: 'sr' }, 'Links')));
+    }), el('th', { class: 'l dk-stick-r', scope: 'col' }, el('span', { class: 'sr' }, 'Links')));
     var body = rows.map(function (r) {
       return el('tr', { 'data-sym': r.sym, class: r.traded ? 'sc-traded' : '' }, COLS.map(function (c, i) {
         if (c[0] === 'sym') return el('th', { class: 'l', scope: 'row' }, r.file ? el('a', { class: 'dk-link', href: researchUrl(r) }, r.sym) : r.sym, r.traded ? el('span', { class: 'tag dk-quiet sc-tag', title: 'Can be traded with play money on the Trade page' }, 'Desk') : null);
         if (c[0] === 'name') return el('td', { class: 'l sc-name' }, el('b', null, r.name), el('span', null, r.sector));
         var v = value(r, c[0]), text = cell(r, c);
         return el('td', { class: c[3] === 'growth' ? U.tone(v) : '', title: text === F.dash && i < 5 && !r.traded ? 'A price exists only for names tradable on the paper desk.' : null }, text);
-      }), el('td', { class: 'l sc-links' },
-        r.traded ? el('a', { class: 'dk-link', href: 'trade?s=' + encodeURIComponent(r.sym) + mockQ(false) }, 'Trade') : null, r.traded ? ' ' : null,
-        r.file ? el('a', { class: 'dk-link', href: researchUrl(r) }, 'Research') : el('a', { class: 'dk-link', href: filingsUrl(r), target: '_blank', rel: 'noopener nofollow' }, 'Filings')));
+      }), el('td', { class: 'l sc-links dk-stick-r' },
+        r.file ? el('a', { class: 'dk-link', href: researchUrl(r) }, 'Research →') : el('a', { class: 'dk-link', href: filingsUrl(r), target: '_blank', rel: 'noopener nofollow', title: 'This site has no figures page for this company yet: its filings at the SEC' }, 'Filings ↗'),
+        el('a', { class: 'sc-act', href: 'chart?t=' + encodeURIComponent(r.sym), title: 'Price chart of ' + r.sym }, 'Chart'),
+        r.traded ? el('a', { class: 'sc-act sc-act-trade', href: 'trade?s=' + encodeURIComponent(r.sym) + mockQ(false), title: 'Trade ' + r.sym + ' with play money' }, 'Trade') : null));
     });
     if (!rows.length) body = [el('tr', null, el('td', { class: 'dk-empty', colspan: COLS.length + 1 }, s.rows.length ? 'No company passes these filters.' : 'The list could not be loaded. Try again in a minute.'))];
     $('sc-table').replaceChildren(el('table', { class: 'dk-table' }, el('thead', null, head), el('tbody', null, body)));
