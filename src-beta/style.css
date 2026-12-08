@@ -612,3 +612,9 @@ a.dk-tk:hover { text-decoration: underline; }
 @media (max-width: 760px) { body:not(:has(.dash)) header .edit { display: none; } }
 body.editing .lay-on { user-select: none; -webkit-user-select: none; }
 body.editing .lay-on [data-id] { min-height: 120px; }
+
+/* ---- paper desk: borrowing and short positions ---- */
+.dk-margin { margin-top: 6px; }
+.dk-short { margin-left: 4px; }
+.dk-margin-line { margin: var(--gap) var(--gap) 0; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--warn, #D9A441); border-radius: 4px; font: 500 12px/18px var(--mono); color: var(--text); }
+.dk-margin-line.dk-near { border-left-color: var(--down); color: var(--down); }

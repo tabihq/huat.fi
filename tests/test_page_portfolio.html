@@ -85,7 +85,7 @@ test('backup, start again, restore, and a tampered backup', async function (t) {
   $('pf-restore').click(); await answer('Restore');
   t.eq(P.account(), before, 'restoring the backup gives the same account back');
   t.eq(txt('pf-restore-msg'), 'The backup was restored.', 'and says so');
-  var bad = JSON.parse(text); bad.account.cash = -5;
+  var bad = JSON.parse(text); bad.account.cash = 1e15;
   Pages.type($('pf-paste'), JSON.stringify(bad));
   $('pf-restore').click(); await answer('Restore');
   t.eq(txt('pf-restore-msg'), 'This is not a usable paper account: its cash is not a sensible amount.', 'a tampered backup is refused with a sentence');
@@ -130,6 +130,31 @@ test('moving the account with a transfer code or a link', async function (t) {
   await answer('Replace');
   t.eq(P.account(), before, 'and after a yes the account is the same as on the other device');
   t.eq(Pages.errors, [], 'no script errors on the page');
+});
+
+test('borrowed money and a short position show on the page', async function (t) {
+  var P = w.HuatPaper, M = w.HuatMarket;
+  P.reset();
+  M.mockControl.setPrice('NVDA', 100); M.mockControl.setPrice('SPY', 500); await wait(1500);
+  var a = await P.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1500 }), b = await P.place({ sym: 'SPY', side: 'sell', type: 'market', qty: 40 });
+  t.ok(a.ok && b.ok, '1,500 NVDA bought with borrowed money and 40 SPY sold short');
+  await wait(1500);
+  t.ok(P.account().cash < -29000 && P.account().positions.SPY.qty === -40, 'cash is below zero and SPY is held short');
+  t.ok(!$('pf-margin').hidden && /^\$30,\d{3}\.\d\d borrowed · \$\d\d,\d{3}\.\d\d short · positions \$1\d\d,\d{3}\.\d\d, 1\.7\d times the net worth\. Positions are closed for you if the net worth, now \$\d+,\d{3}\.\d\d, falls below \$4\d,\d{3}\.\d\d \(25% of their size\)\.$/.test(txt('pf-margin')), 'the line under the figures says what is borrowed, what is short and where positions are closed: ' + txt('pf-margin'));
+  var nav = parseFloat(txt('pf-nav').replace(/[$,]/g, ''));
+  t.ok(Math.abs(nav - 100000) < 300, 'net worth counts the loan and the short: about 100,000, got ' + nav);
+  t.ok(/^-\$30,/.test(txt('pf-cash')), 'cash shows below zero');
+  var rows = {};
+  Array.prototype.forEach.call(d.querySelectorAll('#pf-holdings tr[data-sym]'), function (tr) { rows[tr.dataset.sym] = tr.textContent; });
+  t.ok(/Short/.test(rows.SPY) && !/Short/.test(rows.NVDA) && /-40/.test(rows.SPY), 'the short row is tagged and has a quantity below zero');
+  t.ok(/Closed at/.test(txt('pf-holdings')), 'the holdings have a Closed at column');
+  var v = P.value(await M.quotes(['NVDA', 'SPY']));
+  t.ok(v.rows[0].liq > 30 && v.rows[0].liq < 100 && v.rows[1].liq > 500, 'NVDA is closed on a fall, SPY on a rise');
+  var h = await w.HuatPerf.history(P.account(), { quotes: await M.quotes(['NVDA', 'SPY']), bench: null });
+  t.ok(Math.abs(h.points[h.points.length - 1].nav - P.value(await M.quotes(['NVDA', 'SPY'])).nav) < 300, 'the performance line ends on the same net worth');
+  t.ok(!h.notes.some(function (n) { return /do not add up/.test(n); }), 'and has no complaint about the fills');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+  P.reset();
 });
 </script>
 </html>

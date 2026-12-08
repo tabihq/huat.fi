@@ -3,21 +3,29 @@
 // is true, so simulated prices never touch the real paper account).
 //
 // REFERENCE
-//   HuatPaper.RULES               { startCash, fee, minOrder, maxOrder, maxOpenOrders, text: [sentences for the pages to show] }
+//   HuatPaper.RULES               { startCash, fee, minOrder, maxOrder, maxOpenOrders, leverage, keep, text: [sentences for the pages to show] }
+//       leverage 2: positions together can be worth twice the account. keep 25: below that share of the positions' size
+//       the positions are closed for the visitor.
 //   HuatPaper.persistent          false when the browser would not save the account (it then lives until the page closes)
 //   HuatPaper.account()           a copy of the account:
 //       { v: 1, id, created, startCash, cash, positions: { SYM: { qty, cost } }, orders: [Order], fills: [Fill], realized,
 //         targets: { stock, etf, crypto, cash }, checked, base }
+//       cash is below zero while money is borrowed. A short position has a qty below zero, and its cost is then what
+//       the short sale brought in. Accounts saved before borrowing and shorts existed read the same way, unchanged.
 //       Order { id, sym, cls, side, type, qty, limit, stop, tif, placed, expires, status, filledQty, avgPrice, done, note }
 //       Fill  { id, orderId, sym, cls, side, qty, price, time, fee, how: 'live' | 'history' }
 //   HuatPaper.on(fn)              fn(account, event) after every change; returns a function that stops it.
 //       event.type: 'fill' { fill, order } | 'order' { order } | 'cancel' { order } | 'expire' { orders } | 'reset' { why }
 //                   | 'import' | 'targets' | 'sync' (another tab changed the account)
+//                   | 'closeout' { fills, cancelled } (positions were closed for the visitor; each fill also comes as 'fill')
 //   HuatPaper.attach()            once per page: catches up, then matches resting orders against live quotes; returns stop
-//   HuatPaper.buyingPower()       cash minus what open buy orders have set aside             HuatPaper.buyingPower() -> 99000
+//   HuatPaper.buyingPower()       the value of new positions that can still be opened: twice the account's value, minus
+//                                 the positions' size, minus what waiting orders have set aside   HuatPaper.buyingPower() -> 199000
 //   HuatPaper.sellable(sym)       quantity held minus what open sell orders have set aside   HuatPaper.sellable('NVDA') -> 2.5
-//   HuatPaper.maxQty(sym, side, price)   the largest quantity an order could have now      HuatPaper.maxQty('NVDA', 'buy', 180)
-//   HuatPaper.check(draft, quote) { ok, errors: [string], warnings: [string], est: { price, notional, cashAfter, qtyAfter } }
+//   HuatPaper.maxQty(sym, side, price)   the whole position when this side closes one; otherwise the largest quantity
+//                                 the buying power allows                                HuatPaper.maxQty('NVDA', 'buy', 180)
+//   HuatPaper.check(draft, quote) { ok, errors: [string], warnings: [string], est: { price, notional, cashAfter, qtyAfter, opens, needs } }
+//       est.opens is the part of the quantity that opens or adds to a position, est.needs the buying power that part takes.
 //       draft = { sym, side: 'buy'|'sell', type: 'market'|'limit'|'stop', qty, limit, stop, tif: 'day'|'gtc'|'ioc' }
 //       quote is a HuatMarket quote, or null when there is none. No side effects.
 //   HuatPaper.place(draft)        Promise<{ ok, order, fills, errors }>   await HuatPaper.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1 })
@@ -27,7 +35,11 @@
 //                                 price candles for the time since account.checked
 //   HuatPaper.value(quotes)       Valuation from { SYM: Quote }:
 //       { cash, reserved, buyingPower, positionsValue, nav, startCash, totalPnl, totalPnlPct, unrealized, realized, dayPnl, dayPnlPct,
-//         rows: [{ sym, name, cls, qty, avgCost, cost, price, value, weight, pnl, pnlPct, dayPnl, stale }],
+//         longValue, shortValue, gross, borrowed, leverage, margin, closeBelow,
+//         rows: [{ sym, name, cls, qty, avgCost, cost, price, value, weight, pnl, pnlPct, dayPnl, stale, short, liq }],
+//       A short row has a qty and a value below zero. gross is the size of all positions, long and short added up.
+//       margin is true while money is borrowed or something is short; closeBelow is then the account value under which
+//       positions are closed, and a row's liq the price of that holding at which that happens (null when it cannot).
 //         byClass: { stock: { value, weight }, etf: {...}, crypto: {...}, cash: {...} }, missing: [sym] }
 //   HuatPaper.setTargets({ stock, etf, crypto, cash })   { ok, error }; percentages that add up to 100
 //   HuatPaper.reset(startCash)    wipes the account and starts a new one
@@ -55,19 +67,22 @@
   var MAX_CLOSED = 300, MAX_FILLS = 3000, FOLD_TO = 2800, MAX_TEXT = 2000000;
 
   var RULES = Object.freeze({
-    startCash: 100000, fee: 0, minOrder: 1, maxOrder: 10000000, maxOpenOrders: 50,
+    startCash: 100000, fee: 0, minOrder: 1, maxOrder: 10000000, maxOpenOrders: 50, leverage: 2, keep: 25,
     text: Object.freeze([
       'This is play money. Nothing here is a real order, and no real money can be won or lost.',
       'You start with $100,000. There are no fees.',
-      'No borrowing and no short selling: you can only spend cash you have and only sell what you hold.',
+      'Borrowing: your positions together can be worth up to twice what the account is worth. Buying more than your cash covers borrows the rest, and cash then shows as a negative number.',
+      'Short selling: selling something you do not hold borrows it and sells it. It shows as a negative quantity. You gain when its price falls and lose when it rises, and you close it by buying the same quantity back.',
+      'Nothing is charged for borrowed money or for borrowed shares and coins.',
+      'Closed for you: while you borrow or hold a short, the account is checked at every new price. When it is worth less than 25% of the size of its positions, waiting orders are cancelled and every position that can trade at that moment is closed at the market, a long at the bid and a short at the ask. This is done so a loss cannot keep growing past what the account can pay.',
       'Quantities can be fractions. An order must be worth at least $1 and at most $10,000,000. At most 50 orders can be open at once.',
       'A market order fills in full at once: a buy at the ask, a sell at the bid. When the market is closed it is refused.',
       'A limit order fills at once if the market is already at your price or better. Otherwise it waits, also while the market is closed.',
       'A stop order waits until the price reaches your stop and then fills at the market: a buy stop sits above the ask, a sell stop below the bid.',
-      'Cash for a waiting buy and shares for a waiting sell are set aside until the order fills, ends or is cancelled.',
+      'A waiting order that would open or add to a position sets buying power aside, and a waiting order that closes one sets that quantity aside, until it fills, ends or is cancelled.',
       'A day order ends at 16:00 New York time on a weekday for stocks and funds, and at 00:00 UTC for crypto. Good-till-cancelled stays. Immediate-or-cancel fills at once or not at all.',
       'Orders fill in full or not at all. Holdings use the average cost.',
-      'While no page is open nothing is matched. On your next visit, waiting orders are checked against the price history since then.',
+      'While no page is open nothing is matched. On your next visit, waiting orders are checked against the price history since then. The 25% check is made at current prices only, so after a sharp move while you were away the account can be worth less than zero. Reset starts a new one.',
       'Dividends and stock splits are not applied to paper holdings.',
       'The account is kept in this browser only. Clearing the browser data removes it, so keep a backup if it matters to you.'
     ])
@@ -85,25 +100,32 @@
   }
   function trimNum(n, dp) { return String(parseFloat(n.toFixed(dp === undefined ? 6 : dp))); }
 
-  // One fill applied to { cash, positions }. Gives back the realized profit or loss of a sale. Used for live fills, for
-  // folding old fills into 'base' and for nothing else, so there is one place where the average-cost sums are done.
+  // One fill applied to { cash, positions }. Gives back the realized profit or loss of the part that closed something.
+  // Used for live fills, for folding old fills into 'base' and for nothing else, so there is one place where the
+  // average-cost sums are done. A position's qty is below zero when it is short; its cost is then what the sale brought in.
   function applyFill(st, f) {
-    var n = r2(f.qty * f.price), p = own(st.positions, f.sym) ? st.positions[f.sym] : null;
-    if (f.side === 'buy') {
-      if (!p) p = st.positions[f.sym] = { qty: 0, cost: 0 };
-      p.qty = rq(p.qty + f.qty);
-      p.cost = r2(p.cost + n);
-      st.cash = r2(st.cash - n);
-      return 0;
+    var n = r2(f.qty * f.price), buy = f.side === 'buy';
+    var p = own(st.positions, f.sym) ? st.positions[f.sym] : null, gain = 0, left = f.qty, leftN = n;
+    st.cash = r2(st.cash + (buy ? -n : n));
+    if (p && (buy ? p.qty < 0 : p.qty > 0)) {
+      // this fill closes all or part of what is there
+      var size = Math.abs(p.qty), all = f.qty >= size - 1e-9, part = all ? size : f.qty;
+      var out = all ? p.cost : r2(p.cost * part / size);
+      var partN = all && f.qty > size + 1e-9 ? r2(size * f.price) : n;
+      gain = buy ? r2(out - partN) : r2(partN - out);
+      left = all ? rq(f.qty - size) : 0;
+      leftN = r2(n - partN);
+      p.qty = rq(p.qty + (buy ? part : -part));
+      p.cost = r2(p.cost - out);
+      if (all || Math.abs(p.qty) < 1e-9) { delete st.positions[f.sym]; p = null; }
     }
-    st.cash = r2(st.cash + n);
-    if (!p) return 0;
-    var all = f.qty >= p.qty - 1e-9;
-    var out = all ? p.cost : r2(p.cost * f.qty / p.qty);
-    p.qty = rq(p.qty - f.qty);
-    p.cost = r2(p.cost - out);
-    if (all || !(p.qty > 0)) delete st.positions[f.sym];
-    return r2(n - out);
+    if (left > 1e-9) {
+      // what is left opens a position or adds to one on the same side
+      if (!p) p = st.positions[f.sym] = { qty: 0, cost: 0 };
+      p.qty = rq(p.qty + (buy ? left : -left));
+      p.cost = r2(p.cost + leftN);
+    }
+    return gain;
   }
 
   // ---- checking stored or imported data: every field is rebuilt from scratch, anything odd makes the whole thing fail ----
@@ -113,7 +135,7 @@
     if (keys.length > 500) return null;
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i], v = p[k];
-      if (!SYM.test(k) || !v || typeof v !== 'object' || !num(v.qty, 1e-9, 1e12) || !num(v.cost, 0, 1e13)) return null;
+      if (!SYM.test(k) || !v || typeof v !== 'object' || !(num(v.qty, 1e-9, 1e12) || num(v.qty, -1e12, -1e-9)) || !num(v.cost, 0, 1e13)) return null;
       out[k] = { qty: rq(v.qty), cost: r2(v.cost) };
     }
     return out;
@@ -164,7 +186,7 @@
     if (a.v !== 1) return bad('it is a version this page does not know');
     if (!isId(a.id) || !isTime(a.created)) return bad('its id or start date is wrong');
     if (!num(a.startCash, 100, 1e9)) return bad('its starting cash is wrong');
-    if (!num(a.cash, 0, 1e12)) return bad('its cash is not a sensible amount');
+    if (!num(a.cash, -1e12, 1e12)) return bad('its cash is not a sensible amount');
     if (!num(a.realized, -1e12, 1e12) || !isTime(a.checked)) return bad('its totals are wrong');
     var positions = cleanPositions(a.positions);
     if (!positions) return bad('a holding is not valid');
@@ -189,26 +211,14 @@
     var base = null;
     if (a.base !== null && a.base !== undefined) {
       var bp = a.base && typeof a.base === 'object' ? cleanPositions(a.base.positions) : null;
-      if (!bp || !isTime(a.base.time) || !num(a.base.cash, 0, 1e12)) return bad('its folded history is wrong');
+      if (!bp || !isTime(a.base.time) || !num(a.base.cash, -1e12, 1e12)) return bad('its folded history is wrong');
       base = { time: a.base.time, cash: r2(a.base.cash), positions: bp };
-    }
-    // What open orders have set aside must exist, or the account could spend the same dollar twice.
-    var cashHeld = 0, qtyHeld = {};
-    for (i = 0; i < orders.length; i++) {
-      if (orders[i].status !== 'open') continue;
-      if (orders[i].side === 'buy') cashHeld += reserveOf(orders[i]);
-      else qtyHeld[orders[i].sym] = (qtyHeld[orders[i].sym] || 0) + orders[i].qty;
-    }
-    if (cashHeld > a.cash + 0.005) return bad('its open orders need more cash than it has');
-    for (var s in qtyHeld) {
-      if (!own(positions, s) || qtyHeld[s] > positions[s].qty + 1e-9) return bad('an open sell order is larger than the holding');
     }
     return { account: {
       v: 1, id: a.id, created: a.created, startCash: r2(a.startCash), cash: r2(a.cash), positions: positions, orders: orders,
       fills: fills, realized: r2(a.realized), targets: targets, checked: a.checked, base: base
     } };
   }
-  function reserveOf(o) { return r2(o.qty * (o.type === 'stop' ? o.stop : o.limit)); }
 
   // ---- New York closing time, for day orders on stocks and funds ----
   var nyFmt = null;
@@ -243,6 +253,7 @@
     var isDefault = false;
     var acct = null, lastText = null, persistent = true, listeners = [], startNote = null, prevLast = {};
     var catching = null;
+    var marks = {};                          // the latest quote seen for each symbol, in memory only
 
     function market() { return deps.market || window.HuatMarket || null; }
     function now() { return deps.now ? deps.now() : Date.now(); }
@@ -355,27 +366,71 @@
       });
     }
 
-    // ---- what is set aside ----
-    function reservedCash(a, exceptId) {
-      var sum = 0;
-      a.orders.forEach(function (o) { if (o.status === 'open' && o.side === 'buy' && o.id !== exceptId) sum += reserveOf(o); });
-      return r2(sum);
+    // ---- prices, what the account is worth, and what is set aside ----
+    function note(q) {
+      if (!q || typeof q !== 'object' || typeof q.sym !== 'string' || !SYM.test(q.sym)) return;
+      var bid = pos(q.bid) ? q.bid : 0, ask = pos(q.ask) ? q.ask : 0;
+      var mark = pos(q.mark) ? q.mark : (bid && ask ? (bid + ask) / 2 : (pos(q.last) ? q.last : 0));
+      if (!mark) return;
+      marks[q.sym] = { mark: mark, bid: bid, ask: ask, tradable: q.tradable !== false && !!bid && !!ask, t: now() };
     }
-    function reservedQty(a, sym, exceptId) {
+    // The price a holding is valued at: the latest quote seen, and without one what was paid or received for it.
+    function priceOf(a, sym) {
+      if (own(marks, sym)) return marks[sym].mark;
+      var p = a.positions[sym];
+      return p.cost / Math.abs(p.qty);
+    }
+    // equity: cash plus longs minus shorts. gross: the size of all positions, long and short added up.
+    function stand(a) {
+      var equity = a.cash, gross = 0;
+      for (var s in a.positions) {
+        var v = a.positions[s].qty * priceOf(a, s);
+        equity += v; gross += Math.abs(v);
+      }
+      return { equity: r2(equity), gross: r2(gross) };
+    }
+    function borrows(a) {
+      if (a.cash < -0.005) return true;
+      for (var s in a.positions) if (a.positions[s].qty < 0) return true;
+      return false;
+    }
+    function heldOf(a, sym) { return own(a.positions, sym) ? a.positions[sym].qty : 0; }
+    function reservedQty(a, sym, side, exceptId) {
       var sum = 0;
-      a.orders.forEach(function (o) { if (o.status === 'open' && o.side === 'sell' && o.sym === sym && o.id !== exceptId) sum += o.qty; });
+      a.orders.forEach(function (o) { if (o.status === 'open' && o.side === side && o.sym === sym && o.id !== exceptId) sum += o.qty; });
       return rq(sum);
     }
-    function bpOf(a) { return Math.max(0, r2(a.cash - reservedCash(a))); }
-    function sellableOf(a, sym) {
-      var held = own(a.positions, sym) ? a.positions[sym].qty : 0;
-      return Math.max(0, rq(held - reservedQty(a, sym)));
+    // How much of a position waiting orders have not yet spoken for: of a long for sells, of a short for buys.
+    function sellableOf(a, sym) { return Math.max(0, rq(heldOf(a, sym) - reservedQty(a, sym, 'sell'))); }
+    function coverOf(a, sym) { return Math.max(0, rq(-heldOf(a, sym) - reservedQty(a, sym, 'buy'))); }
+    // The buying power waiting orders have set aside: the part of each that would open or add to a position, at its price.
+    function useOf(a, exceptId) {
+      var left = {}, sum = 0;
+      a.orders.forEach(function (o) {
+        if (o.status !== 'open' || o.id === exceptId) return;
+        if (!own(left, o.sym)) left[o.sym] = heldOf(a, o.sym);
+        var room = o.side === 'sell' ? Math.max(0, left[o.sym]) : Math.max(0, -left[o.sym]);
+        var close = Math.min(o.qty, room);
+        left[o.sym] = rq(left[o.sym] + (o.side === 'sell' ? -close : close));
+        sum += (o.qty - close) * (o.type === 'stop' ? o.stop : o.limit);
+      });
+      return r2(sum);
+    }
+    function powerOf(a, exceptId) {
+      var st = stand(a);
+      return Math.max(0, r2(RULES.leverage * st.equity - st.gross - useOf(a, exceptId)));
+    }
+    function bpOf(a) { return powerOf(a); }
+    function clsFor(a, sym) {
+      var ins = inst(sym), cls = ins && oneOf(ins.cls, CLASSES) ? ins.cls : '';
+      if (!cls) a.fills.forEach(function (f) { if (f.sym === sym) cls = f.cls; });
+      return cls || 'stock';
     }
     function openCount(a) { return a.orders.filter(function (o) { return o.status === 'open'; }).length; }
 
     // ---- the rules, in one place: check() and place() both use this ----
     function judge(a, draft, quote) {
-      var errors = [], warnings = [], est = { price: null, notional: null, cashAfter: null, qtyAfter: null };
+      var errors = [], warnings = [], est = { price: null, notional: null, cashAfter: null, qtyAfter: null, opens: null, needs: null };
       var out = { ok: false, errors: errors, warnings: warnings, est: est, plan: null };
       draft = draft || {};
       var sym = typeof draft.sym === 'string' ? draft.sym.trim().toUpperCase() : '';
@@ -409,6 +464,7 @@
         if (tif === 'ioc') { errors.push('A stop order waits for its price, so it cannot be immediate-or-cancel.'); return out; }
       }
       var q = quote && typeof quote === 'object' && quote.sym === sym ? quote : null;
+      if (q) note(q);
       var bid = q && pos(q.bid) ? q.bid : 0, ask = q && pos(q.ask) ? q.ask : 0, last = q && pos(q.last) ? q.last : 0;
       var open = !!(q && q.tradable !== false && bid && ask);
       var near = side === 'buy' ? ask : bid;      // the price an order fills at right now
@@ -440,18 +496,20 @@
       est.price = price; est.notional = notional;
       if (notional < RULES.minOrder) errors.push('An order must be worth at least ' + money(RULES.minOrder) + '.');
       if (notional > RULES.maxOrder) errors.push('An order can be worth at most ' + money(RULES.maxOrder) + '.');
-      var bp = bpOf(a), held = own(a.positions, sym) ? a.positions[sym].qty : 0;
-      if (side === 'buy') {
-        if (notional > bp) errors.push('Not enough cash: this needs ' + money(notional) + ' and ' + money(bp) + ' is free.');
-        est.cashAfter = r2(a.cash - notional); est.qtyAfter = rq(held + qty);
-      } else {
-        var can = sellableOf(a, sym);
-        if (qty > can + 1e-9) {
-          errors.push(!held ? 'You hold no ' + sym + ' to sell. Short selling is not part of the game.'
-            : can < held ? 'You can sell at most ' + trimNum(can) + ' ' + sym + ': the rest is set aside for open sell orders.'
-            : 'You can sell at most ' + trimNum(can) + ' ' + sym + '.');
-        }
-        est.cashAfter = r2(a.cash + notional); est.qtyAfter = Math.max(0, rq(held - qty));
+      // The part that closes what is held needs nothing. The part that opens or adds to a position needs buying power.
+      var bp = bpOf(a), held = heldOf(a, sym), buy = side === 'buy';
+      var room = buy ? coverOf(a, sym) : sellableOf(a, sym);
+      var opens = Math.max(0, rq(qty - room)), needs = r2(opens * price);
+      est.opens = opens; est.needs = needs;
+      est.cashAfter = r2(a.cash + (buy ? -notional : notional)); est.qtyAfter = rq(held + (buy ? qty : -qty));
+      if (opens > 1e-9 && needs > bp + 0.005) {
+        errors.push('Not enough buying power: this needs ' + money(needs) + ' and ' + money(bp) + ' is free. Positions can be worth up to ' +
+          RULES.leverage + ' times what the account is worth.');
+      } else if (opens > 1e-9 && !buy) {
+        warnings.push((room > 1e-9 ? 'This sells more ' + sym + ' than you have free, so ' + trimNum(opens) + ' is sold short' : 'This is a short sale: ' + trimNum(opens) + ' ' + sym + ' is borrowed and sold') +
+          '. You gain if the price falls and lose if it rises.');
+      } else if (opens > 1e-9 && est.cashAfter < -0.005) {
+        warnings.push('This borrows ' + money(Math.min(needs, -est.cashAfter)) + '. A loss then counts for more against the account.');
       }
       var rests = !fillNow && tif !== 'ioc';
       if (rests && openCount(a) >= RULES.maxOpenOrders) errors.push('At most ' + RULES.maxOpenOrders + ' orders can be open at once. Cancel one first.');
@@ -462,14 +520,14 @@
       return out;
     }
 
-    // Fills an open order in full at a price, or cancels it when the cash or the holding is no longer there.
+    // Fills an open order in full at a price, or cancels it when the buying power it needs is no longer there.
     function doFill(a, o, price, time, how, events) {
-      var n = r2(o.qty * price), why = '';
+      var why = '';
       if (!pos(price)) return null;
-      if (o.side === 'buy') {
-        if (n > r2(a.cash - reservedCash(a, o.id)) + 0.001) why = 'Cancelled: the price had moved to ' + trimNum(price, 8) + ' and there was not enough cash.';
-      } else if (o.qty > (own(a.positions, o.sym) ? a.positions[o.sym].qty : 0) + 1e-9) {
-        why = 'Cancelled: the holding was no longer there to sell.';
+      var held = heldOf(a, o.sym), room = o.side === 'sell' ? Math.max(0, held) : Math.max(0, -held);
+      var opens = Math.max(0, rq(o.qty - room));
+      if (opens > 1e-9 && r2(opens * price) > powerOf(a, o.id) + 0.01) {
+        why = 'Cancelled: the price had moved to ' + trimNum(price, 8) + ' and there was not enough buying power.';
       }
       if (why) {
         o.status = 'cancelled'; o.done = time; o.note = why;
@@ -482,6 +540,41 @@
       o.status = 'filled'; o.filledQty = o.qty; o.avgPrice = price; o.done = time;
       events.push({ type: 'fill', fill: f, order: o });
       return f;
+    }
+    // Is the account, at the latest prices seen, worth less than the share of its positions it must keep?
+    function under(a) {
+      if (!borrows(a)) return false;
+      var st = stand(a);
+      return st.gross > 0 && st.equity < RULES.keep / 100 * st.gross;
+    }
+    // Closes positions for the visitor: waiting orders are cancelled and every position with a quote that can trade
+    // now is closed at the market. Positions whose market is closed stay until it opens.
+    function closeOut(a, t, events) {
+      if (!under(a)) return [];
+      var can = Object.keys(a.positions).filter(function (sym) {
+        return own(marks, sym) && marks[sym].tradable && t - marks[sym].t < 5 * MIN;
+      }).sort();
+      if (!can.length) return [];
+      var fills = [], gone = [];
+      a.orders.forEach(function (o) {
+        if (o.status !== 'open') return;
+        o.status = 'cancelled'; o.done = t; o.note = 'Cancelled: positions were closed for you.';
+        gone.push(o);
+      });
+      can.forEach(function (sym) {
+        var p = a.positions[sym], side = p.qty > 0 ? 'sell' : 'buy', price = side === 'sell' ? marks[sym].bid : marks[sym].ask;
+        var o = { id: newId(), sym: sym, cls: clsFor(a, sym), side: side, type: 'market', qty: Math.abs(p.qty), limit: null, stop: null, tif: 'day',
+          placed: t, expires: null, status: 'filled', filledQty: Math.abs(p.qty), avgPrice: price, done: t,
+          note: 'Closed for you: the account was worth less than ' + RULES.keep + '% of its positions.' };
+        var f = { id: newId(), orderId: o.id, sym: sym, cls: o.cls, side: side, qty: o.qty, price: price, time: t, fee: 0, how: 'live' };
+        a.orders.push(o);
+        a.realized = r2(a.realized + applyFill(a, f));
+        a.fills.push(f);
+        fills.push(f);
+        events.push({ type: 'fill', fill: f, order: o, forced: true });
+      });
+      events.push({ type: 'closeout', fills: fills, cancelled: gone });
+      return fills;
     }
     function expireDue(a, upTo, events) {
       var gone = [];
@@ -557,6 +650,7 @@
       if (!q || typeof q !== 'object' || typeof q.sym !== 'string' || !SYM.test(q.sym)) return [];
       var sym = q.sym, had = own(prevLast, sym), fresh = had && pos(q.last) && q.last !== prevLast[sym];
       if (pos(q.last)) prevLast[sym] = q.last;
+      note(q);
       if (q.tradable === false) return [];
       var t = now();
       function due(a) {
@@ -564,7 +658,7 @@
           return o.status === 'open' && ((o.expires !== null && o.expires <= t) || (o.sym === sym && liveMatch(o, q, fresh)));
         });
       }
-      if (!due(acct)) return [];                  // the cheap look first: most quotes change nothing
+      if (!due(acct) && !under(acct)) return [];  // the cheap look first: most quotes change nothing
       return tx(function (a, events) {
         var fills = [];
         expireDue(a, t, events);
@@ -575,7 +669,7 @@
           var f = doFill(a, o, price, t, 'live', events);
           if (f) fills.push(f);
         });
-        return fills;
+        return fills.concat(closeOut(a, t, events));
       });
     }
 
@@ -663,6 +757,7 @@
         if (stopped) return;
         var m = market(), syms = [];
         acct.orders.forEach(function (o) { if (o.status === 'open' && syms.indexOf(o.sym) < 0) syms.push(o.sym); });
+        if (borrows(acct)) Object.keys(acct.positions).forEach(function (k) { if (syms.indexOf(k) < 0) syms.push(k); });
         syms.sort();
         if (syms.join(',') === watched) return;
         watched = syms.join(',');
@@ -722,13 +817,15 @@
       }
       var rows = [], missing = [], positionsValue = 0, unrealized = 0, navStart = cashStart, dayPnl = 0;
       var byClass = { stock: { value: 0, weight: 0 }, etf: { value: 0, weight: 0 }, crypto: { value: 0, weight: 0 }, cash: { value: a.cash, weight: 0 } };
-      var syms = Object.keys(startQty).filter(function (k) { return startQty[k] > 1e-9 || own(a.positions, k); }).sort();
+      var syms = Object.keys(startQty).filter(function (k) { return Math.abs(startQty[k]) > 1e-9 || own(a.positions, k); }).sort();
+      var longValue = 0, shortValue = 0;
       syms.forEach(function (sym) {
         var p = own(a.positions, sym) ? a.positions[sym] : null, q = usable(sym), ins = inst(sym);
-        var sq = Math.max(0, startQty[sym] || 0);
-        var val = p ? (q ? r2(p.qty * q.mark) : p.cost) : 0;
+        var sq = startQty[sym] || 0;
+        var basis = p ? (p.qty < 0 ? -p.cost : p.cost) : 0;      // a short's cost counts below zero, as its value does
+        var val = p ? (q ? r2(p.qty * q.mark) : basis) : 0;
         // The day's starting price: the quote's open; without one, a price that makes the day's change zero.
-        var open = q && pos(q.open) ? q.open : (q ? q.mark : (firstPrice[sym] || (p && p.qty ? p.cost / p.qty : 0)));
+        var open = q && pos(q.open) ? q.open : (q ? q.mark : (firstPrice[sym] || (p && p.qty ? p.cost / Math.abs(p.qty) : 0)));
         var startVal = r2(sq * open);
         var day = q || !p ? r2(val - startVal + (flow[sym] || 0)) : 0;
         if (!q && p) startVal = r2(val + (flow[sym] || 0));      // no quote: counts for nothing in the day's change
@@ -738,17 +835,27 @@
         var cls = ins && oneOf(ins.cls, CLASSES) ? ins.cls : (clsOf[sym] || 'stock');
         if (!q) missing.push(sym);
         positionsValue = r2(positionsValue + val);
-        unrealized = r2(unrealized + (val - p.cost));
+        unrealized = r2(unrealized + (val - basis));
+        if (val < 0) shortValue = r2(shortValue - val); else longValue = r2(longValue + val);
         byClass[cls].value = r2(byClass[cls].value + val);
         rows.push({ sym: sym, name: ins && typeof ins.name === 'string' && ins.name ? ins.name : sym, cls: cls, qty: p.qty,
-          avgCost: p.cost / p.qty, cost: p.cost, price: q ? q.mark : p.cost / p.qty, value: val, weight: 0,
-          pnl: r2(val - p.cost), pnlPct: p.cost > 0 ? (val - p.cost) / p.cost * 100 : 0, dayPnl: day, stale: !q });
+          avgCost: p.cost / Math.abs(p.qty), cost: p.cost, price: q ? q.mark : p.cost / Math.abs(p.qty), value: val, weight: 0,
+          pnl: r2(val - basis), pnlPct: p.cost > 0 ? (val - basis) / p.cost * 100 : 0, dayPnl: day, stale: !q, short: p.qty < 0, liq: null });
       });
-      var nav = r2(a.cash + positionsValue), reserved = reservedCash(a);
+      var nav = r2(a.cash + positionsValue), reserved = useOf(a), gross = r2(longValue + shortValue);
+      var keep = RULES.keep / 100, margin = borrows(a), spare = nav - keep * gross;
+      // The price of one holding, the others standing still, at which the account reaches the level where it is closed.
+      if (margin) rows.forEach(function (r) {
+        if (r.stale) return;
+        var at = r.short ? r.price + spare / ((1 + keep) * -r.qty) : r.price - spare / ((1 - keep) * r.qty);
+        r.liq = at > 0 && isFinite(at) ? at : null;
+      });
       rows.forEach(function (r) { r.weight = nav > 0 ? r.value / nav * 100 : 0; });
       ['stock', 'etf', 'crypto', 'cash'].forEach(function (k) { byClass[k].weight = nav > 0 ? byClass[k].value / nav * 100 : 0; });
       return {
-        cash: a.cash, reserved: reserved, buyingPower: Math.max(0, r2(a.cash - reserved)), positionsValue: positionsValue, nav: nav,
+        cash: a.cash, reserved: reserved, buyingPower: Math.max(0, r2(RULES.leverage * nav - gross - reserved)), positionsValue: positionsValue, nav: nav,
+        longValue: longValue, shortValue: shortValue, gross: gross, borrowed: Math.max(0, r2(-a.cash)), leverage: nav > 0 ? gross / nav : 0,
+        margin: margin, closeBelow: margin ? r2(keep * gross) : null,
         startCash: a.startCash, totalPnl: r2(nav - a.startCash), totalPnlPct: (nav - a.startCash) / a.startCash * 100,
         unrealized: unrealized, realized: a.realized, dayPnl: dayPnl, dayPnlPct: navStart > 0 ? dayPnl / navStart * 100 : 0,
         rows: rows, byClass: byClass, missing: missing
@@ -815,7 +922,8 @@
         var a = ensure(), ins = inst(String(sym || '').toUpperCase());
         if (!ins) return 0;
         var dp = Math.max(0, Math.min(6, ins.qtyDp === undefined ? 6 : ins.qtyDp | 0)), unit = Math.pow(10, -dp);
-        if (side === 'sell') return sellableOf(a, ins.sym);
+        var room = side === 'sell' ? sellableOf(a, ins.sym) : coverOf(a, ins.sym);
+        if (room > 1e-9) return room;
         if (!pos(price)) return 0;
         var bp = Math.min(bpOf(a), RULES.maxOrder), q = Math.floor(bp / price * Math.pow(10, dp) + 1e-9) / Math.pow(10, dp);
         while (q > 0 && r2(q * price) > bp) q = rq(q - unit, dp);
@@ -830,7 +938,7 @@
       _use: function (d) {
         d = d || {};
         ['storage', 'market', 'now', 'locks'].forEach(function (k) { if (own(d, k)) deps[k] = d[k]; });
-        acct = null; lastText = null; persistent = true; prevLast = {}; startNote = null; catching = null;
+        acct = null; lastText = null; persistent = true; prevLast = {}; marks = {}; startNote = null; catching = null;
         ensure();
       },
       _storage: storageEvent,

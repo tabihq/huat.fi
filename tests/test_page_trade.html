@@ -31,7 +31,8 @@ test('the page, an order of each kind, and the rules a visitor meets', async fun
   // market buy
   var o = await order('Buy', 'Market', 2);
   t.eq(o.label, 'Buy 2 NVDA at market', 'the button says what will happen');
-  t.eq(txt('tr-bp'), '$99,799.96', 'two at the ask of 100.02 leave 99,799.96');
+  t.eq(txt('tr-bp'), '$199,799.92', 'buying power is twice the account (99,999.96) less the 200 held');
+  t.ok($('tr-margin').hidden, 'nothing is borrowed, so the ticket shows no borrowing figures');
   t.ok(/Positions \(1\)/.test(txt('tr-tabs')), 'a position shows');
   Pages.press(w, '#tr-tabs', 'Fills');
   t.ok(/Buy\s*2\s*100\.02\s*\$200\.04\s*Live/.test(txt('tr-blotter').replace(/NVDA/, ' ')), 'and a fill');
@@ -41,7 +42,7 @@ test('the page, an order of each kind, and the rules a visitor meets', async fun
   t.eq(o.label, 'Place limit buy: 1 NVDA at $95.00', 'limit wording');
   t.ok(/Open orders \(1\)/.test(txt('tr-tabs')), 'it rests');
   t.ok(/Limit buy 1/.test($('tr-chart').textContent) && /Average cost/.test($('tr-chart').textContent), 'with marker lines on the chart');
-  t.eq(txt('tr-bp'), '$99,704.96', 'and its cash is set aside');
+  t.eq(txt('tr-bp'), '$199,704.92', 'and its buying power is set aside');
   w.HuatMarket.mockControl.setPrice('NVDA', 94); await wait(2500);
   t.ok(/Open orders \(0\)/.test(txt('tr-tabs')), 'it fills when the price moves through it');
   t.eq(w.HuatPaper.account().positions.NVDA.qty, 3, 'three held');
@@ -50,12 +51,23 @@ test('the page, an order of each kind, and the rules a visitor meets', async fun
   Pages.press(w, '#tr-tabs', 'Open orders');
   d.querySelector('[data-cancel]').click(); await wait(100);
   t.ok(/Open orders \(0\)/.test(txt('tr-tabs')) && /No open orders/.test(txt('tr-blotter')), 'cancel works');
-  // selling more than held
-  o = await order('Sell', 'Market', 10);
-  t.eq([o.refused, txt('tr-msgs')], [true, 'You can sell at most 3 NVDA.'], 'selling more than held is refused, with the reason on the page');
   // quick buttons give quantities the engine accepts
-  Pages.press(w, '.dk-quick', 'Max');
+  Pages.press(w, '.dk-bs', 'Sell'); Pages.press(w, '#tr-type', 'Market'); Pages.press(w, '.dk-quick', 'Max');
   t.eq([$('tr-qty').value, $('tr-go').disabled], ['3', false], 'Max for a sell is everything held');
+  // selling more than held: the page says it is a short sale before anything is placed, then shows the short
+  Pages.type($('tr-qty'), '10');
+  t.ok(/so 7 is sold short/.test(txt('tr-msgs')) && !$('tr-go').disabled, 'selling more than held is said to be a short sale');
+  o = await order('Sell', 'Market', 10);
+  t.eq([o.label, w.HuatPaper.account().positions.NVDA.qty], ['Sell 10 NVDA at market', -7], 'seven are now short');
+  Pages.press(w, '#tr-tabs', 'Positions'); await wait(1200);
+  t.ok(/Short/.test(txt('tr-blotter')) && /Closed at/.test(txt('tr-blotter')), 'the position is tagged Short and has a Closed at column');
+  t.ok(!$('tr-margin').hidden && /^\$6\d\d\.\d\d$/.test(txt('tr-short')) && /account value/.test(txt('tr-close')) && txt('tr-borrowed') === 'Nothing', 'the ticket shows the short and the level at which positions are closed');
+  Pages.type($('tr-qty'), '1');
+  t.eq(txt('tr-go'), 'Sell short 1 NVDA at market', 'a further sale is worded as a short sale');
+  Pages.press(w, '.dk-bs', 'Buy'); Pages.press(w, '.dk-quick', 'Max');
+  t.eq($('tr-qty').value, '7', 'Max for a buy closes the short');
+  o = await order('Buy', 'Market', 7);
+  t.eq([w.HuatPaper.account().positions.NVDA, $('tr-margin').hidden], [undefined, true], 'bought back: nothing is held and the borrowing figures are gone');
   Pages.press(w, '.dk-bs', 'Buy'); Pages.press(w, '.dk-quick', '50%');
   t.ok(parseFloat($('tr-qty').value) > 500 && !$('tr-go').disabled, 'half the buying power is an order the engine accepts');
   Pages.press(w, '.dk-quick', 'Max');

@@ -117,8 +117,11 @@ test('what a visitor is told when an order breaks a rule', async function (t) {
   t.eq(err({ sym: 'UNIT', side: 'buy', type: 'market', qty: 1.5 }, Q('UNIT', 9, 10, 10)), 'UNIT trades in whole units only.', 'whole units');
   t.eq(err({ sym: 'NVDA', side: 'buy', type: 'market', qty: 0.001 }), 'An order must be worth at least $1.00.', 'too small');
   t.eq(err({ sym: 'NVDA', side: 'buy', type: 'limit', qty: 200000, limit: 60 }), 'An order can be worth at most $10,000,000.00.', 'too large');
-  t.eq(err({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1001 }), 'Not enough cash: this needs $100,100.00 and $100,000.00 is free.', 'not enough cash');
-  t.eq(err({ sym: 'NVDA', side: 'sell', type: 'market', qty: 1 }), 'You hold no NVDA to sell. Short selling is not part of the game.', 'no short selling');
+  t.eq(err({ sym: 'NVDA', side: 'buy', type: 'market', qty: 2000 }), 'OK', 'twice the account can be bought');
+  t.eq(err({ sym: 'NVDA', side: 'buy', type: 'market', qty: 2001 }), 'Not enough buying power: this needs $200,100.00 and $200,000.00 is free. Positions can be worth up to 2 times what the account is worth.', 'not more than twice');
+  t.eq(e.check({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1500 }, q).warnings[0], 'This borrows $50,000.00. A loss then counts for more against the account.', 'told when a buy borrows');
+  t.eq(e.check({ sym: 'NVDA', side: 'sell', type: 'market', qty: 1 }, q).warnings[0], 'This is a short sale: 1 NVDA is borrowed and sold. You gain if the price falls and lose if it rises.', 'told when a sale is a short sale');
+  t.eq(err({ sym: 'NVDA', side: 'sell', type: 'market', qty: 2003 }), 'Not enough buying power: this needs $200,099.70 and $200,000.00 is free. Positions can be worth up to 2 times what the account is worth.', 'a short sale needs buying power too');
   t.eq(err({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1 }, Q('NVDA', 0, 0, 100)), 'The market for NVDA is closed right now (The market is closed). A limit order can wait for it to open.', 'closed market');
   t.eq(err({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1 }, null), 'The market for NVDA is closed right now. A limit order can wait for it to open.', 'no quote at all');
   t.eq(err({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1 }, Q('NVDA', 99.9, 0, 100, { tradable: true, why: '' })), 'The market for NVDA is closed right now. A limit order can wait for it to open.', 'a zero ask is not a price');
@@ -130,17 +133,20 @@ test('what a visitor is told when an order breaks a rule', async function (t) {
   t.eq(err({ sym: 'NVDA', side: 'buy', type: 'limit', qty: 1, limit: 90 }, null), 'OK', 'a limit may be placed without a quote');
   t.eq(err({ sym: 'NVDA', side: 'buy', type: 'swap', qty: 1 }), 'Choose market, limit or stop.', 'unknown type');
   var c = e.check({ sym: 'NVDA', side: 'buy', type: 'market', qty: 10 }, q);
-  t.eq(c.est, { price: 100, notional: 1000, cashAfter: 99000, qtyAfter: 10 }, 'estimate');
+  t.eq(c.est, { price: 100, notional: 1000, cashAfter: 99000, qtyAfter: 10, opens: 10, needs: 1000 }, 'estimate');
+  t.eq(c.warnings, [], 'a buy the cash covers has no warning');
   c = e.check({ sym: 'NVDA', side: 'buy', type: 'limit', qty: 1, limit: 101 }, q);
   t.ok(c.ok && /fills at once at 100\./.test(c.warnings[0]), 'warns that a limit through the market fills at once');
   // place() says the same as check()
   w.quotes.NVDA = q;
-  var r = await e.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1001 });
-  t.eq([r.ok, r.order, r.errors[0]], [false, null, 'Not enough cash: this needs $100,100.00 and $100,000.00 is free.'], 'place agrees with check');
+  var r = await e.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 2001 });
+  t.eq([r.ok, r.order, r.errors[0]], [false, null, 'Not enough buying power: this needs $200,100.00 and $200,000.00 is free. Positions can be worth up to 2 times what the account is worth.'], 'place agrees with check');
   t.eq(e.account().orders.length, 0, 'a refused order is not recorded');
   await buy(w, 'NVDA', 2, 100);
   t.eq(err({ sym: 'NVDA', side: 'sell', type: 'stop', qty: 1, stop: 99.9 }), 'A sell stop must be below the current bid (99.9).', 'sell stop at the bid');
-  t.eq(err({ sym: 'NVDA', side: 'sell', type: 'market', qty: 3 }), 'You can sell at most 2 NVDA.', 'more than held');
+  c = e.check({ sym: 'NVDA', side: 'sell', type: 'market', qty: 3 }, q);
+  t.eq([c.ok, c.est.opens, c.est.qtyAfter, c.warnings[0]], [true, 1, -1, 'This sells more NVDA than you have free, so 1 is sold short. You gain if the price falls and lose if it rises.'], 'selling more than is held is said to be a short sale');
+  t.eq(e.check({ sym: 'NVDA', side: 'sell', type: 'market', qty: 2 }, q).warnings, [], 'selling what is held has no warning');
 });
 
 test('limit orders: at once, resting, and what is set aside', async function (t) {
@@ -152,26 +158,28 @@ test('limit orders: at once, resting, and what is set aside', async function (t)
   t.eq(r.fills[0].price, 100, 'a limit above the ask still pays only the ask');
   r = await e.place({ sym: 'NVDA', side: 'buy', type: 'limit', qty: 100, limit: 95, tif: 'gtc' });
   t.eq([r.ok, r.order.status, r.fills.length, r.order.expires], [true, 'open', 0, null], 'a limit below the market rests');
-  t.eq(e.buyingPower(), 100000 - 2000 - 9500, 'cash is set aside for it');
+  // 20 NVDA valued at 99.95: the account is worth 99,999 and its positions 1,999, so 2 x 99,999 - 1,999 = 197,999 is free
+  t.eq(e.buyingPower(), 197999 - 9500, 'buying power is set aside for it');
   var r2 = await e.place({ sym: 'SPY', side: 'buy', type: 'limit', qty: 100, limit: 480 });
-  t.eq(e.buyingPower(), 40500, 'and for a second one on another symbol');
+  t.eq(e.buyingPower(), 140499, 'and for a second one on another symbol');
   t.eq(r2.order.expires, Date.UTC(2026, 11, 8, 21), 'a day order on a fund ends at 16:00 New York');
-  var r3 = await e.place({ sym: 'SPY', side: 'buy', type: 'market', qty: 82 });
-  t.eq(r3.errors[0], 'Not enough cash: this needs $41,000.00 and $40,500.00 is free.', 'set-aside cash cannot be spent twice');
+  var r3 = await e.place({ sym: 'SPY', side: 'buy', type: 'market', qty: 281 });
+  t.eq(r3.errors[0], 'Not enough buying power: this needs $140,500.00 and $140,499.00 is free. Positions can be worth up to 2 times what the account is worth.', 'what is set aside cannot be spent twice');
   t.eq(e.account().cash, 98000, 'cash itself has not moved');
   r = await e.place({ sym: 'NVDA', side: 'sell', type: 'limit', qty: 15, limit: 120 });
   t.eq(e.sellable('NVDA'), 5, 'shares are set aside for a resting sell');
-  var r4 = await e.place({ sym: 'NVDA', side: 'sell', type: 'market', qty: 6 });
-  t.eq(r4.errors[0], 'You can sell at most 5 NVDA: the rest is set aside for open sell orders.', 'set-aside shares cannot be sold twice');
+  var r4 = e.check({ sym: 'NVDA', side: 'sell', type: 'market', qty: 6 }, w.quotes.NVDA);
+  t.eq([r4.ok, r4.est.opens], [true, 1], 'set-aside shares are not sold twice: the sixth would be a short sale');
   var c = e.cancel(r.order.id);
   t.eq([c.ok, c.order.status, e.sellable('NVDA')], [true, 'cancelled', 20], 'cancelling gives the shares back');
   t.eq(e.cancel(r.order.id).error, 'That order is already cancelled.', 'cannot cancel twice');
   t.eq(e.cancel('nope').error, 'That order is not in the account.', 'unknown order');
   e.cancel(r2.order.id);
-  t.eq(e.buyingPower(), 88500, 'cancelling gives the cash back');
-  t.eq(e.maxQty('NVDA', 'buy', 100), 885, 'largest buy');
+  t.eq(e.buyingPower(), 188499, 'cancelling gives the buying power back');
+  t.eq(e.maxQty('NVDA', 'buy', 100), 1884.99, 'largest buy');
   t.eq(e.maxQty('NVDA', 'sell'), 20, 'largest sell');
-  t.eq(e.maxQty('UNIT', 'buy', 7), 12642, 'largest buy in whole units');
+  t.eq(e.maxQty('UNIT', 'buy', 7), 26928, 'largest buy in whole units');
+  t.eq(e.maxQty('SPY', 'sell', 500), 376.998, 'largest short sale of something not held');
   // closed market: a limit rests, an immediate-or-cancel is cancelled
   w.quotes.SPY = Q('SPY', 0, 0, 500);
   r = await e.place({ sym: 'SPY', side: 'buy', type: 'limit', qty: 1, limit: 600 });
@@ -229,7 +237,7 @@ test('live matching against quotes', async function (t) {
   t.eq(e.account().positions, {}, 'position closed');
   w.quotes.NVDA = Q('NVDA', 99.9, 100, 100);
   await e.place({ sym: 'NVDA', side: 'buy', type: 'stop', qty: 10, stop: 102, tif: 'gtc' });
-  t.eq(e.buyingPower(), e.account().cash - 1020, 'a stop sets aside quantity times stop');
+  t.eq(e.buyingPower(), 2 * e.account().cash - 1020, 'a stop sets aside quantity times stop');
   f = e.onQuote(Q('NVDA', 102, 102.4, 101));
   t.eq(f[0].price, 102.4, 'a buy stop fills at the ask once the bid reaches it');
   t.ok(events.indexOf('fill') >= 0 && events.indexOf('order') >= 0, 'listeners hear about orders and fills');
@@ -237,16 +245,16 @@ test('live matching against quotes', async function (t) {
   t.eq(e.onQuote({ sym: 'constructor', bid: 1, ask: 1, last: 1 }), [], 'odd symbol');
 });
 
-test('a stop that fills higher than the cash allows is cancelled', async function (t) {
+test('a stop that fills higher than the buying power allows is cancelled', async function (t) {
   var w = world(), e = w.eng;
   w.quotes.NVDA = Q('NVDA', 99.9, 100, 100);
-  await e.place({ sym: 'NVDA', side: 'buy', type: 'stop', qty: 990, stop: 101, tif: 'gtc' });
+  await e.place({ sym: 'NVDA', side: 'buy', type: 'stop', qty: 1970, stop: 101, tif: 'gtc' });
   var f = e.onQuote(Q('NVDA', 101.5, 102, 100));
   var o = e.account().orders[0];
   t.eq([f.length, o.status], [0, 'cancelled'], 'cancelled, not filled');
-  t.ok(/not enough cash/.test(o.note), 'the note says why');
+  t.ok(/not enough buying power/.test(o.note), 'the note says why');
   t.eq(e.account().cash, 100000, 'cash untouched');
-  t.eq(e.buyingPower(), 100000, 'nothing set aside any more');
+  t.eq(e.buyingPower(), 200000, 'nothing set aside any more');
 });
 
 test('two tabs never fill the same order twice', async function (t) {
@@ -267,9 +275,9 @@ test('two tabs never fill the same order twice', async function (t) {
   t.eq(a.account().cash, 100000 - 979, 'paid once');
   // both tabs place at the same moment: the second sees the first one's cash use
   w.quotes.NVDA = Q('NVDA', 99.9, 100, 100);
-  var both = await Promise.all([a.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 600 }), b.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 600 })]);
+  var both = await Promise.all([a.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1200 }), b.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1200 })]);
   t.eq(both.filter(function (r) { return r.ok; }).length, 1, 'only one of two competing buys goes through');
-  t.ok(a.account().cash >= 0 && b.account().cash === a.account().cash, 'cash never negative, tabs agree');
+  t.eq([a.account().cash, b.account().cash], [-20979, -20979], 'one buy of 120,000 was paid for, and the tabs agree');
 });
 
 test('with the browser\'s own lock', async function (t) {
@@ -326,14 +334,14 @@ test('catching up from price history', async function (t) {
   t.eq(r.fills.map(function (f) { return [f.sym, f.price]; }), [['SPY', 470]], 'what is covered is still matched (opened below the limit: at the open)');
 });
 
-test('catching up: day orders end, stops compete for cash, short gaps', async function (t) {
+test('catching up: day orders end, stops compete for buying power, short gaps', async function (t) {
   var w = world(), e = w.eng, r;
   w.quotes.NVDA = Q('NVDA', 99.9, 100, 100); w.quotes.SPY = Q('SPY', 499, 500, 500);
   var day = (await e.place({ sym: 'NVDA', side: 'buy', type: 'limit', qty: 10, limit: 98 })).order;
   t.eq(day.expires, Date.UTC(2026, 11, 8, 21), 'ends at 21:00 UTC');
-  await e.place({ sym: 'NVDA', side: 'buy', type: 'stop', qty: 490, stop: 101, tif: 'gtc' });
-  await e.place({ sym: 'SPY', side: 'buy', type: 'stop', qty: 98, stop: 501, tif: 'gtc' });
-  t.eq(e.buyingPower(), 100000 - 980 - 49490 - 49098, 'all three set cash aside');
+  await e.place({ sym: 'NVDA', side: 'buy', type: 'stop', qty: 990, stop: 101, tif: 'gtc' });
+  await e.place({ sym: 'SPY', side: 'buy', type: 'stop', qty: 196, stop: 501, tif: 'gtc' });
+  t.eq(e.buyingPower(), 200000 - 980 - 99990 - 98196, 'all three set buying power aside');
   w.t = TUE + 30000;
   r = await e.catchUp();
   t.eq([w.calls.length, e.account().checked], [0, TUE + 30000], 'half a minute away: no history is asked for');
@@ -344,14 +352,14 @@ test('catching up: day orders end, stops compete for cash, short gaps', async fu
   r = await e.catchUp();
   var a = e.account(), by = {};
   a.orders.forEach(function (o) { by[o.sym + o.type] = o; });
-  t.eq(by.NVDAstop.status, 'cancelled', 'a stop that gapped past what was set aside is cancelled: the cash of the other orders is not touched');
-  t.ok(/not enough cash/.test(by.NVDAstop.note), 'with a note that says why');
+  t.eq(by.NVDAstop.status, 'cancelled', 'a stop that gapped past what was set aside is cancelled: what the other orders set aside is not touched');
+  t.ok(/not enough buying power/.test(by.NVDAstop.note), 'with a note that says why');
   t.eq([by.SPYstop.status, by.SPYstop.avgPrice], ['filled', 502], 'the other stop fills at the open it gapped to');
   t.eq(by.NVDAlimit.status, 'expired', 'the day order ended first');
   t.eq(r.expired, [day.id], 'and is reported');
   t.eq(by.NVDAlimit.done, Date.UTC(2026, 11, 8, 21), 'at its own closing time');
-  t.eq(a.cash, 100000 - 49196, 'cash after the one fill');
-  t.eq(e.buyingPower(), a.cash, 'nothing is set aside any more');
+  t.eq(a.cash, 100000 - 98392, 'cash after the one fill');
+  t.eq(e.value().reserved, 0, 'nothing is set aside any more');
 });
 
 test('when a day order ends', function (t) {
@@ -376,7 +384,7 @@ test('a day order ends while the page is open', async function (t) {
   w.t = Date.UTC(2026, 11, 9) + 1;
   t.eq(e.onQuote(Q('BTC', 89000, 89500, 89500)), [], 'a quote after the end fills nothing');
   t.eq([e.account().orders[0].status, heard], ['expired', ['expire']], 'the order has ended and listeners know');
-  t.eq(e.buyingPower(), 100000, 'its cash is free again');
+  t.eq(e.buyingPower(), 200000, 'its buying power is free again');
 });
 
 test('valuing the account', async function (t) {
@@ -392,7 +400,9 @@ test('valuing the account', async function (t) {
   await e.place({ sym: 'NVDA', side: 'buy', type: 'limit', qty: 10, limit: 50, tif: 'gtc' });
   v = e.value({ NVDA: { sym: 'NVDA', mark: 110, open: 102 }, SPY: { sym: 'SPY', mark: 530, open: 510 } });
   t.eq(v.cash, 100000 - 1000 - 1000 - 900 - 525 + 520, 'cash');
-  t.eq([v.reserved, v.buyingPower], [500, v.cash - 500], 'set aside and buying power');
+  t.eq([v.reserved, v.buyingPower], [500, Math.round((2 * (v.cash + 3080) - 3080 - 500) * 100) / 100], 'set aside, and buying power: twice the account less its positions and what is set aside');
+  t.eq([v.margin, v.borrowed, v.shortValue, v.longValue, v.gross, v.closeBelow], [false, 0, 0, 3080, 3080, null], 'nothing is borrowed, so nothing can be closed');
+  t.eq(v.rows.map(function (r) { return [r.short, r.liq]; }), [[false, null], [false, null], [false, null]], 'no row has a closing price');
   t.eq(v.rows.map(function (r) { return [r.sym, r.cls, r.qty, r.cost, r.price, r.value, r.pnl, r.stale]; }), [
     ['BTC', 'crypto', 0.01, 900, 90000, 900, 0, true], ['NVDA', 'stock', 15, 1525, 110, 1650, 125, false], ['SPY', 'etf', 1, 500, 530, 530, 30, false]
   ], 'rows: a holding without a quote is valued at cost and marked');
@@ -428,7 +438,7 @@ test('storage: damaged, full, the mock key', async function (t) {
   t.eq(w.mem['huat.beta.paper.1.bad'], '{"v":1,"cash":"lots"', 'the damaged text is kept aside');
   t.eq([heard[0].type, heard[0].why], ['reset', 'damaged'], 'and the page is told');
   var good = JSON.parse(w.mem['huat.beta.paper.1']);
-  good.cash = -5; w.mem['huat.beta.paper.1'] = JSON.stringify(good);
+  good.cash = 1e15; w.mem['huat.beta.paper.1'] = JSON.stringify(good);
   t.eq(world(w).account().cash, 100000, 'a tampered account is not believed either');
   // storage that refuses to save
   var w2 = world(); w2.eng.account(); w2.full = true;
@@ -487,18 +497,20 @@ test('backup and restore', async function (t) {
   t.eq(tryWith(function (a) { a.cash = '100'; }).error, 'This is not a usable paper account: its cash is not a sensible amount.', 'cash as text');
   t.eq(tryWith(function (a) { a.cash = 1e15; }).error, 'This is not a usable paper account: its cash is not a sensible amount.', 'absurd cash');
   t.eq(tryWith(function (a) { a.cash = null; }).ok, false, 'NaN turns into null in JSON and is refused');
-  t.eq(tryWith(function (a) { a.positions.NVDA.qty = -1; }).error, 'This is not a usable paper account: a holding is not valid.', 'negative quantity');
+  t.eq(tryWith(function (a) { a.positions.NVDA.qty = 0; }).error, 'This is not a usable paper account: a holding is not valid.', 'a holding of nothing');
+  t.eq(tryWith(function (a) { a.cash = -1e15; }).ok, false, 'absurd debt');
   t.eq(tryWith(function (a) { a.positions['<b>'] = { qty: 1, cost: 1 }; }).ok, false, 'a symbol that is not a ticker');
   t.eq(tryWith(function (a) { a.positions.nvda = { qty: 1, cost: 1 }; }).ok, false, 'lower-case symbol');
   t.eq(tryWith(function (a) { a.orders[0].side = 'short'; }).error, 'This is not a usable paper account: order 1 is not valid.', 'bad order');
   t.eq(tryWith(function (a) { a.orders[1].id = a.orders[0].id; }).ok, false, 'two orders with one id');
   t.eq(tryWith(function (a) { a.fills[0].price = 0; }).error, 'This is not a usable paper account: fill 1 is not valid.', 'zero price');
   t.eq(tryWith(function (a) { a.targets.cash = 90; }).ok, false, 'targets that do not add up');
-  t.eq(tryWith(function (a) { a.orders[1].qty = 50; }).error, 'This is not a usable paper account: an open sell order is larger than the holding.', 'a sell order for more than is held');
   t.eq(tryWith(function (a) { a.created = 12; }).ok, false, 'a date from 1970');
   t.eq(e.account(), before, 'a refused import changes nothing');
   t.eq(tryWith(function (a) { a.extra = '<script>'; a.orders[0].note = new Array(999).join('n'); }).ok, true, 'unknown fields are dropped, long notes cut');
   t.eq([e.account().extra, e.account().orders[0].note.length], [undefined, 200], 'cleaned');
+  t.eq(tryWith(function (a) { a.positions.NVDA = { qty: -3, cost: 300 }; a.cash = -50; a.orders[1].qty = 50; }).ok, true, 'a backup with a short, borrowed money and a sell order larger than the holding is accepted');
+  t.eq([e.account().positions.NVDA.qty, e.account().cash], [-3, -50], 'and read as it is');
 });
 
 test('targets', function (t) {
@@ -531,6 +543,147 @@ test('attach: catches up, follows open orders, stops cleanly', async function (t
   t.eq(e.account().checked, w.t, 'checked moves on while prices arrive');
   stop();
   t.eq(w.watching.length, 0, 'stopping ends the watch');
+});
+
+test('an account saved before borrowing and shorts existed opens unchanged', async function (t) {
+  var w = world();
+  var old = { v: 1, id: 'old-one', created: TUE - 5 * DAYMS, startCash: 100000, cash: 93525.5, positions: { NVDA: { qty: 40, cost: 4100 }, BTC: { qty: 0.025, cost: 2374.5 } },
+    orders: [
+      { id: 'o1', sym: 'NVDA', cls: 'stock', side: 'buy', type: 'market', qty: 40, limit: null, stop: null, tif: 'day', placed: TUE - 4 * DAYMS, expires: null, status: 'filled', filledQty: 40, avgPrice: 102.5, done: TUE - 4 * DAYMS, note: '' },
+      { id: 'o2', sym: 'BTC', cls: 'crypto', side: 'buy', type: 'market', qty: 0.025, limit: null, stop: null, tif: 'day', placed: TUE - 3 * DAYMS, expires: null, status: 'filled', filledQty: 0.025, avgPrice: 94980, done: TUE - 3 * DAYMS, note: '' },
+      { id: 'o3', sym: 'NVDA', cls: 'stock', side: 'sell', type: 'limit', qty: 40, limit: 130, stop: null, tif: 'gtc', placed: TUE - 2 * DAYMS, expires: null, status: 'open', filledQty: 0, avgPrice: null, done: null, note: '' },
+      { id: 'o4', sym: 'SPY', cls: 'etf', side: 'buy', type: 'limit', qty: 100, limit: 480, stop: null, tif: 'gtc', placed: TUE - 2 * DAYMS, expires: null, status: 'open', filledQty: 0, avgPrice: null, done: null, note: '' }
+    ],
+    fills: [
+      { id: 'f1', orderId: 'o1', sym: 'NVDA', cls: 'stock', side: 'buy', qty: 40, price: 102.5, time: TUE - 4 * DAYMS, fee: 0, how: 'live' },
+      { id: 'f2', orderId: 'o2', sym: 'BTC', cls: 'crypto', side: 'buy', qty: 0.025, price: 94980, time: TUE - 3 * DAYMS, fee: 0, how: 'live' }
+    ],
+    realized: 0, targets: { stock: 50, etf: 20, crypto: 10, cash: 20 }, checked: TUE, base: null };
+  w.mem['huat.beta.paper.1'] = JSON.stringify(old);
+  var e = world(w);
+  t.eq(e.account(), old, 'every field reads as it was saved');
+  t.eq(w.mem['huat.beta.paper.1.bad'], undefined, 'nothing was put aside as damaged');
+  var v = e.value({ NVDA: { sym: 'NVDA', mark: 110 }, BTC: { sym: 'BTC', mark: 96000 } });
+  t.eq([v.nav, v.margin, v.closeBelow, v.reserved], [93525.5 + 4400 + 2400, false, null, 48000], 'worth what it was worth, nothing borrowed, the waiting buy still set aside');
+  t.eq(e.sellable('NVDA'), 0, 'the waiting sell still holds its shares');
+  t.eq(e.importText(JSON.stringify({ what: 'huat.fi paper account backup', exported: TUE, account: old })), { ok: true, error: '' }, 'and an old backup goes in');
+  t.eq(e.account(), old, 'unchanged');
+  var f = e.onQuote(Q('NVDA', 130.5, 130.7, 130.6));
+  t.eq([f.length, f[0].price, e.account().positions.NVDA], [1, 130.5, undefined], 'its waiting sell fills as before');
+});
+
+test('borrowing: buying more than the cash covers', async function (t) {
+  var w = world(), e = w.eng, r, v;
+  r = await buy(w, 'NVDA', 1500, 100);
+  t.ok(r.ok, 'a buy of 150,000 on a 100,000 account goes through');
+  t.eq([e.account().cash, e.account().positions.NVDA], [-50000, { qty: 1500, cost: 150000 }], 'cash is 50,000 below zero');
+  v = e.value({ NVDA: { sym: 'NVDA', mark: 100 } });
+  t.eq([v.nav, v.borrowed, v.gross, v.margin, v.closeBelow, v.buyingPower], [100000, 50000, 150000, true, 37500, 50000], 'worth 100,000 with 50,000 borrowed; closed below 37,500; 50,000 more can be opened');
+  t.near(v.leverage, 1.5, 1e-9, 'leverage 1.5');
+  // closing price by hand: at p the account is worth -50000 + 1500p, and a quarter of 1500p is 375p, so 1125p = 50000
+  t.near(v.rows[0].liq, 50000 / 1125, 1e-9, 'the price at which it is closed');
+  t.eq((await buy(w, 'NVDA', 501, 100)).errors[0].slice(0, 23), 'Not enough buying power', 'not past twice the account');
+  v = e.value({ NVDA: { sym: 'NVDA', mark: 80 } });
+  t.eq([v.nav, v.totalPnl, v.unrealized, v.dayPnl], [70000, -30000, -30000, -30000], 'a 20% fall in the price takes 30% off the account');
+  r = await sell(w, 'NVDA', 1500, 80);
+  t.eq([e.account().cash, e.account().realized, e.account().positions], [70000, -30000, {}], 'selling pays the loan back first');
+  t.eq(e.value().margin, false, 'and nothing is borrowed any more');
+});
+
+test('short selling, worked by hand', async function (t) {
+  var w = world(), e = w.eng, r, v;
+  r = await sell(w, 'NVDA', 10, 100);
+  t.ok(r.ok && r.fills[0].price === 100, 'a short sale fills at the bid');
+  t.eq([e.account().cash, e.account().positions.NVDA], [101000, { qty: -10, cost: 1000 }], 'the sale brings in 1,000 and the holding is -10');
+  v = e.value({ NVDA: { sym: 'NVDA', mark: 90, open: 95 } });
+  t.eq(v.rows.map(function (x) { return [x.sym, x.qty, x.avgCost, x.value, x.pnl, x.short, x.dayPnl]; }), [['NVDA', -10, 100, -900, 100, true, 100]], 'the row: a fall of 10 is a gain of 100');
+  t.eq([v.nav, v.positionsValue, v.shortValue, v.longValue, v.gross, v.unrealized, v.totalPnl, v.dayPnl, v.margin], [100100, -900, 900, 0, 900, 100, 100, 100, true], 'totals count the short below zero');
+  t.near(v.rows[0].pnlPct, 10, 1e-9, 'in percent of what the sale brought in');
+  // closed when 101000 - 10p is under a quarter of 10p: p above 101000 / 12.5
+  t.near(v.rows[0].liq, 8080, 1e-9, 'the price at which it is closed');
+  t.eq(e.value({ NVDA: { sym: 'NVDA', mark: 120 } }).totalPnl, -200, 'a rise of 20 is a loss of 200');
+  await sell(w, 'NVDA', 10, 110);
+  t.eq(e.account().positions.NVDA, { qty: -20, cost: 2100 }, 'adding to a short: 20 sold for 2,100');
+  r = await buy(w, 'NVDA', 5, 90);
+  t.eq([e.account().positions.NVDA, e.account().realized, e.account().cash], [{ qty: -15, cost: 1575 }, 75, 101650], 'buying 5 back at 90: 525 - 450 = 75 gained');
+  t.eq([e.maxQty('NVDA', 'buy', 90), e.sellable('NVDA')], [15, 0], 'the largest buy closes the short; nothing is there to sell');
+  r = await buy(w, 'NVDA', 20, 120);
+  t.eq([e.account().positions.NVDA, e.account().realized, e.account().cash], [{ qty: 5, cost: 600 }, -150, 99250], 'buying 20 at 120 closes 15 (1,575 - 1,800) and leaves 5 long');
+  t.eq(e.account().cash + 600, 100000 + e.account().realized, 'cash and holdings add up to the start plus what was realized');
+  // a waiting buy that closes a short needs no buying power; one that goes past it does
+  await sell(w, 'NVDA', 5, 120); await sell(w, 'SPY', 100, 500);
+  var before = e.buyingPower();
+  await e.place({ sym: 'SPY', side: 'buy', type: 'limit', qty: 100, limit: 450, tif: 'gtc' });
+  t.eq(e.buyingPower(), before, 'a waiting buy that only closes the short sets nothing aside');
+  await e.place({ sym: 'SPY', side: 'buy', type: 'limit', qty: 10, limit: 450, tif: 'gtc' });
+  t.eq(e.buyingPower(), before - 4500, 'the next one would open a long, so it does');
+  var f = e.onQuote(Q('SPY', 449, 449.5, 449.8));
+  t.eq([f.length, e.account().positions.SPY], [2, { qty: 10, cost: 4495 }], 'both fill: the short is closed and 10 are held');
+});
+
+test('closed for you: a borrowed long that falls too far', async function (t) {
+  var w = world(), e = w.eng, heard = [], f;
+  e.on(function (a, ev) { heard.push(ev.type + (ev.forced ? '!' : '')); });
+  await buy(w, 'NVDA', 2000, 100);
+  t.eq(e.account().cash, -100000, 'twice the account: 100,000 borrowed');
+  await e.place({ sym: 'NVDA', side: 'sell', type: 'limit', qty: 100, limit: 150, tif: 'gtc' });
+  heard = [];
+  // worth -100000 + 2000p against a quarter of 2000p: closed below 66.67
+  t.eq(e.onQuote(Q('NVDA', 69.9, 70.1, 70)), [], 'at 70 the account is worth 40,000 of 140,000: nothing happens');
+  t.eq(e.onQuote(Q('NVDA', 0, 0, 50, { tradable: false })), [], 'a price from a closed market closes nothing');
+  t.eq(e.account().positions.NVDA.qty, 2000, 'the position is still there');
+  w.t += 1000;
+  f = e.onQuote(Q('NVDA', 66, 66.2, 66.1));
+  t.eq([f.length, f[0].side, f[0].qty, f[0].price, f[0].time], [1, 'sell', 2000, 66, TUE + 1000], 'at 66.10 it is worth 32,200 of 132,200: all 2,000 are sold at the bid');
+  var a = e.account();
+  t.eq([a.positions, a.cash, a.realized], [{}, 32000, -68000], 'the loan is paid back and 32,000 is left');
+  t.eq(heard, ['fill!', 'closeout'], 'the pages are told');
+  var forced = a.orders[a.orders.length - 1], waiting = a.orders[1];
+  t.eq([forced.status, forced.type, forced.note], ['filled', 'market', 'Closed for you: the account was worth less than 25% of its positions.'], 'it is on record as an order with a note');
+  t.eq([waiting.status, waiting.note], ['cancelled', 'Cancelled: positions were closed for you.'], 'the waiting order was cancelled');
+  t.eq(e.onQuote(Q('NVDA', 60, 60.2, 60.1)), [], 'and it does not happen twice');
+  t.eq(e.importText(e.exportText()).ok, true, 'the account with the forced sale can be backed up and restored');
+});
+
+test('closed for you: a short that rises too far, and what is never closed', async function (t) {
+  var w = world(), e = w.eng, f;
+  await sell(w, 'NVDA', 2000, 100);
+  t.eq(e.account().cash, 300000, 'a short of twice the account brings in 200,000');
+  // worth 300000 - 2000p against a quarter of 2000p: closed above 120
+  t.eq(e.onQuote(Q('NVDA', 119.9, 120.1, 120)), [], 'at 120 it is worth exactly a quarter: not yet');
+  f = e.onQuote(Q('NVDA', 121, 121.2, 121.1));
+  t.eq([f.length, f[0].side, f[0].price], [1, 'buy', 121.2], 'above it, all 2,000 are bought back at the ask');
+  t.eq([e.account().positions, e.account().cash, e.account().realized], [{}, 57600, -42400], '57,600 is left');
+  // two holdings: only the one whose market is open is closed
+  var w2 = world(), e2 = w2.eng;
+  await buy(w2, 'NVDA', 1000, 100); await buy(w2, 'BTC', 0.9, 100000);
+  e2.onQuote(Q('NVDA', 0, 0, 40, { tradable: false }));
+  f = e2.onQuote(Q('BTC', 69999, 70001, 70000));
+  t.eq(f.map(function (x) { return x.sym; }), ['BTC'], 'worth 13,000 of 103,000: the coin is sold, the share whose market is closed stays');
+  t.eq(Object.keys(e2.account().positions), ['NVDA'], 'and is still held');
+  w2.t += MINUTE;
+  t.eq(e2.onQuote(Q('NVDA', 39.9, 40.1, 40)), [], 'with the coin gone the account is worth 12,999 of 40,000 again: the share is kept');
+  f = e2.onQuote(Q('NVDA', 29.9, 30.1, 30));
+  t.eq([f.length, e2.account().positions, e2.account().cash], [1, {}, 2899.1], 'and closed at 30, once its market is open and it has fallen further');
+  // an account that borrows nothing is never closed, whatever the price does
+  var w3 = world(), e3 = w3.eng;
+  await buy(w3, 'NVDA', 900, 100);
+  t.eq(e3.onQuote(Q('NVDA', 0.9, 1.1, 1)), [], 'a fall of 99% without borrowing closes nothing');
+  t.eq(e3.account().positions.NVDA.qty, 900, 'still held');
+});
+
+test('attach follows what is held while something is borrowed', async function (t) {
+  var w = world(), e = w.eng;
+  await buy(w, 'SPY', 10, 500);
+  var stop = e.attach();
+  await new Promise(function (ok) { setTimeout(ok, 10); });
+  t.eq(w.watching.length, 0, 'nothing borrowed and no waiting order: nothing is watched');
+  await buy(w, 'NVDA', 1900, 100);
+  t.eq(w.watching.map(function (x) { return x.syms; }), [['NVDA', 'SPY']], 'once money is borrowed every holding is watched');
+  w.watching[0].fn(Q('SPY', 499, 500, 499.5));
+  w.watching[0].fn(Q('NVDA', 59.9, 60.1, 60));
+  t.eq([e.account().positions, w.watching.length], [{}, 0], 'a watched price closes the positions, and the watch ends');
+  stop();
 });
 </script>
 </html>

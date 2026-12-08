@@ -196,16 +196,16 @@
     const held = new Map(), fills = [];
     let cash, start = Infinity, unread = 0;
     if (folded) {
-      if (!isObj(base) || !num(base.time) || !num(base.cash) || base.cash < 0) throw bad();
+      if (!isObj(base) || !num(base.time) || !num(base.cash)) throw bad();
       cash = base.cash;
       start = base.time;
       const pos = isObj(base.positions) ? base.positions : {};
       Object.keys(pos).forEach(key => {
         const sym = symOf(key), p = pos[key];
         const qty = num(p) ? p : isObj(p) && num(p.qty) ? p.qty : 0;
-        if (!sym || !(qty > DUST)) return;
+        if (!sym || !(Math.abs(qty) > DUST)) return;      // below zero: a short position
         // what was paid per share stands in for a price until a candle gives a real one
-        held.set(sym, { qty: qty, price: isObj(p) && num(p.cost) && p.cost > 0 ? p.cost / qty : NaN });
+        held.set(sym, { qty: qty, price: isObj(p) && num(p.cost) && p.cost > 0 ? p.cost / Math.abs(qty) : NaN });
       });
     } else {
       if (!num(account.startCash) || account.startCash < 0) throw bad();
@@ -277,8 +277,8 @@
       if (i > 0 || !w.openFirst) while (next < w.fills.length && w.fills[next].time <= g) apply(w.fills[next++]);
       let nav = cash;
       state.forEach((s, sym) => {
-        if (s.qty < -DUST) w.odd = true;   // more sold than was held: the fills on record are not the whole story
-        if (!(s.qty > DUST)) return;
+        if (!(Math.abs(s.qty) > DUST)) return;   // a quantity below zero is a short: it counts against the account
+
         let price = s.price;
         const seen = w.seen.get(sym);
         if (seen) {
@@ -292,7 +292,6 @@
       return cents(nav);
     });
     while (next < w.fills.length) apply(w.fills[next++]);
-    state.forEach(s => { if (s.qty < -DUST) w.odd = true; });
     return { navs: navs, cash: cash, state: state };
   }
 
@@ -395,7 +394,7 @@
       if (!openFirst && f.time <= from) early.set(f.sym, (early.get(f.sym) || 0) + (f.buy ? f.qty : -f.qty));
       else wanted.add(f.sym);
     });
-    early.forEach((qty, sym) => { if (qty > DUST) wanted.add(sym); });
+    early.forEach((qty, sym) => { if (Math.abs(qty) > DUST) wanted.add(sym); });
     const asks = (benchSym ? [benchSym] : []).concat(Array.from(wanted).filter(s => s !== benchSym).sort());
 
     // One symbol at a time: the price service allows about one request a second, and the whole site shares it.

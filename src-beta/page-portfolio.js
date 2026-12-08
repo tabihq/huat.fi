@@ -19,7 +19,7 @@
   var COLORS = { stock: '--accent', etf: '--on-accent-box', crypto: '--blue', cash: '--dim' };
   var LABELS = { stock: 'Stocks', etf: 'Funds', crypto: 'Crypto', cash: 'Cash' };
   var RANGES = [{ id: '1d', label: '1D', ms: 86400000 }, { id: '1w', label: '1W', ms: 7 * 86400000 }, { id: '1m', label: '1M', ms: 30 * 86400000 }, { id: 'all', label: 'All', ms: 0 }];
-  var COLS = [['sym', 'Asset'], ['cls', 'Class'], ['qty', 'Quantity'], ['avgCost', 'Avg cost'], ['price', 'Last'], ['value', 'Value'], ['weight', 'Weight'], ['dayPnl', 'Day'], ['pnl', 'Unrealised'], ['', '']];
+  var COLS = [['sym', 'Asset'], ['cls', 'Class'], ['qty', 'Quantity'], ['avgCost', 'Avg cost'], ['price', 'Last'], ['value', 'Value'], ['weight', 'Weight'], ['dayPnl', 'Day'], ['pnl', 'Unrealised'], ['liq', 'Closed at'], ['', '']];
 
   var s = { quotes: {}, filter: 'all', sort: 'value', dir: -1, range: 'all', act: 'orders', history: null, stats: null, cells: {}, watched: null, donutAt: 0, line: null, donut: null, histTimer: null, showReb: false };
   var rangeTabs, filterTabs, actTabs;
@@ -41,6 +41,16 @@
     setText($('pf-pnl-split'), 'Unrealised ' + F.signed(v.unrealized) + ' · realised ' + F.signed(v.realized));
     setText($('pf-cash'), F.money(v.cash));
     setText($('pf-cash-split'), 'Buying power ' + F.money(v.buyingPower) + (v.reserved ? ' · ' + F.money(v.reserved) + ' set aside' : '') + ' · ' + F.num(v.byClass.cash.weight, 1) + '% of net worth');
+    $('pf-cash').className = 'v' + (v.cash < 0 ? ' down' : '');
+    var m = $('pf-margin');
+    m.hidden = !v.margin;
+    if (v.margin) {
+      setText(m, (v.borrowed ? F.money(v.borrowed) + ' borrowed' : 'No money borrowed') + ' · ' + (v.shortValue ? F.money(v.shortValue) + ' short' : 'nothing short') +
+        ' · positions ' + F.money(v.gross) + ', ' + F.num(v.leverage, 2) + ' times the net worth. Positions are closed for you if the net worth, now ' + F.money(v.nav) +
+        ', falls below ' + F.money(v.closeBelow) + ' (25% of their size).');
+      m.className = 'dk-margin-line' + (v.nav < v.closeBelow * 1.2 ? ' dk-near' : '');
+    }
+    $('pf-mix-note').hidden = !v.margin;
     var st = s.stats, ret = $('pf-ret');
     if (!st || st.ret === null) { setText(ret, F.pct(v.totalPnlPct)); setText($('pf-risk'), s.history ? '' : 'Working out the history.'); }
     else {
@@ -102,19 +112,20 @@
       return th;
     }));
     var body = rows.map(function (r) {
-      var c = s.cells[r.sym] = { price: el('td'), value: el('td'), weight: el('td'), bar: el('i'), day: el('td'), pnl: el('td') };
+      var c = s.cells[r.sym] = { price: el('td'), value: el('td'), weight: el('td'), bar: el('i'), day: el('td'), pnl: el('td'), liq: el('td') };
       c.weightText = el('span');
       c.weight.appendChild(c.weightText); c.weight.appendChild(el('span', { class: 'pf-w', 'aria-hidden': 'true' }, c.bar));
       return el('tr', { dataset: { sym: r.sym } },
-        el('td', { class: 'l' }, el('a', { class: 'dk-tk', href: tradeLink(r.sym), text: r.sym }), ' ', el('span', { class: 'dim', text: r.name === r.sym ? '' : r.name })),
-        el('td', { class: 'l', text: CLS[r.cls] }), el('td', { text: F.qty(r.qty) }), el('td', { text: F.price(r.avgCost, pdp(r.sym)) }), c.price, c.value, c.weight, c.day, c.pnl,
+        el('td', { class: 'l' }, el('a', { class: 'dk-tk', href: tradeLink(r.sym), text: r.sym }), ' ', el('span', { class: 'dim', text: r.name === r.sym ? '' : r.name }),
+          r.short ? ' ' : null, r.short ? el('span', { class: 'tag dk-bad dk-short', text: 'Short', title: 'Sold without holding it. You gain when the price falls and lose when it rises.' }) : null),
+        el('td', { class: 'l', text: CLS[r.cls] }), el('td', { text: F.qty(r.qty) }), el('td', { text: F.price(r.avgCost, pdp(r.sym)) }), c.price, c.value, c.weight, c.day, c.pnl, c.liq,
         el('td', null, el('a', { class: 'dk-link', href: tradeLink(r.sym), text: 'Trade' }), M.researchFile(r.sym) ? ' ' : null,
           M.researchFile(r.sym) ? el('a', { class: 'dk-link', href: 'research?s=' + encodeURIComponent(r.sym) + mockQ(false), text: 'Research' }) : null));
     });
     s.cashCells = { value: el('td'), weight: el('td') };
     s.totalCells = { value: el('td'), day: el('td'), pnl: el('td') };
-    body.push(el('tr', null, el('td', { class: 'l', text: 'Cash' }), el('td', { class: 'l', text: 'Cash' }), el('td'), el('td'), el('td'), s.cashCells.value, s.cashCells.weight, el('td'), el('td'), el('td')));
-    body.push(el('tr', { class: 'dk-total' }, el('td', { class: 'l', text: 'Total' }), el('td'), el('td'), el('td'), el('td'), s.totalCells.value, el('td', { text: '100.0%' }), s.totalCells.day, s.totalCells.pnl, el('td')));
+    body.push(el('tr', null, el('td', { class: 'l', text: 'Cash' }), el('td', { class: 'l', text: 'Cash' }), el('td'), el('td'), el('td'), s.cashCells.value, s.cashCells.weight, el('td'), el('td'), el('td'), el('td')));
+    body.push(el('tr', { class: 'dk-total' }, el('td', { class: 'l', text: 'Total' }), el('td'), el('td'), el('td'), el('td'), s.totalCells.value, el('td', { text: '100.0%' }), s.totalCells.day, s.totalCells.pnl, el('td'), el('td')));
     box.appendChild(el('table', { class: 'dk-table' }, el('thead', null, head), el('tbody', null, body)));
     fillHoldings(v);
   }
@@ -129,6 +140,8 @@
       c.bar.style.width = Math.max(0, Math.min(100, r.weight)).toFixed(1) + '%';
       setText(c.day, r.stale ? '–' : F.signed(r.dayPnl)); c.day.className = U.tone(r.dayPnl);
       setText(c.pnl, r.stale ? '–' : F.signed(r.pnl) + ' (' + F.pct(r.pnlPct) + ')'); c.pnl.className = U.tone(r.pnl);
+      setText(c.liq, r.liq ? F.price(r.liq, pdp(r.sym)) : '–');
+      c.liq.title = r.liq ? 'If ' + r.sym + (r.short ? ' rises' : ' falls') + ' to about this price and nothing else changes, positions are closed for you.' : 'Nothing is borrowed against this, or no price would close it.';
     });
     if (!s.cashCells) return;
     setText(s.cashCells.value, F.money(v.cash)); setText(s.cashCells.weight, F.num(v.byClass.cash.weight, 1) + '%');
@@ -398,6 +411,7 @@
     P.on(function (account, ev) {
       if (ev.type === 'fill' && ev.fill.how === 'history') U.toast((ev.fill.side === 'buy' ? 'Bought ' : 'Sold ') + F.qty(ev.fill.qty) + ' ' + ev.fill.sym + ' at ' + F.money(ev.fill.price, pdp(ev.fill.sym)) + ' (from price history).', 'ok');
       if (ev.type === 'reset' && ev.note) U.toast(ev.note, 'bad');
+      if (ev.type === 'closeout') U.toast('Positions were closed for you: the account was worth less than 25% of their size. "How this works" explains the rule.', 'bad');
       watch(); drawAll();
       if (ev.type !== 'targets' && ev.type !== 'order' && ev.type !== 'cancel') {
         clearTimeout(s.histTimer);

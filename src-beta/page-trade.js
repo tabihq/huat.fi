@@ -260,9 +260,10 @@
             on: { click: function () { var r = P.cancel(o.id); U.toast(r.ok ? 'Order cancelled.' : r.error, r.ok ? '' : 'bad'); } } })));
       }), 'No open orders. A limit or stop order that is waiting shows here.');
     } else if (s.tab === 'positions') {
-      node = table(['Symbol', 'Quantity', 'Avg cost', 'Last', 'Value', 'Profit', 'Profit %'], held.map(function (sym) {
-        var cells = s.posCells[sym] = { last: el('td'), value: el('td'), pnl: el('td'), pct: el('td') }, i = M.find(sym), p = a.positions[sym];
-        return el('tr', null, el('td', { class: 'l' }, symButton(sym)), el('td', { text: F.qty(p.qty) }), el('td', { text: F.price(p.cost / p.qty, i ? i.priceDp : 2) }), cells.last, cells.value, cells.pnl, cells.pct);
+      node = table(['Symbol', 'Quantity', 'Avg cost', 'Last', 'Value', 'Profit', 'Profit %', 'Closed at'], held.map(function (sym) {
+        var cells = s.posCells[sym] = { last: el('td'), value: el('td'), pnl: el('td'), pct: el('td'), liq: el('td') }, i = M.find(sym), p = a.positions[sym];
+        return el('tr', null, el('td', { class: 'l' }, symButton(sym), p.qty < 0 ? ' ' : null, p.qty < 0 ? el('span', { class: 'tag dk-bad dk-short', text: 'Short', title: 'Sold without holding it. You gain when the price falls and lose when it rises.' }) : null),
+          el('td', { text: F.qty(p.qty) }), el('td', { text: F.price(p.cost / Math.abs(p.qty), i ? i.priceDp : 2) }), cells.last, cells.value, cells.pnl, cells.pct, cells.liq);
       }), 'No positions yet. Buy something with the ticket and it shows here.');
     } else {
       node = table(['Time', 'Symbol', 'Side', 'Quantity', 'Price', 'Amount', 'How'], a.fills.slice(-50).reverse().map(function (f) {
@@ -281,6 +282,15 @@
     var day = $('tr-day');
     setText(day, 'Day ' + F.signed(v.dayPnl) + ' (' + F.pct(v.dayPnlPct) + ')');
     day.className = U.tone(v.dayPnl) || 'dim';
+    // what is borrowed and where the account is closed, shown on the ticket while it applies
+    $('tr-margin').hidden = !v.margin;
+    if (v.margin) {
+      setText($('tr-nav'), F.money(v.nav));
+      setText($('tr-borrowed'), v.borrowed ? F.money(v.borrowed) : 'Nothing');
+      setText($('tr-short'), v.shortValue ? F.money(v.shortValue) : 'None');
+      setText($('tr-close'), F.money(v.closeBelow) + ' account value');
+      $('tr-close').className = v.nav < v.closeBelow * 1.2 ? 'down' : '';
+    }
     if (s.tab !== 'positions') return;
     v.rows.forEach(function (r) {
       var c = s.posCells[r.sym], i = M.find(r.sym);
@@ -289,6 +299,8 @@
       setText(c.value, F.money(r.value));
       setText(c.pnl, r.stale ? '–' : F.signed(r.pnl)); c.pnl.className = U.tone(r.pnl);
       setText(c.pct, r.stale ? '–' : F.pct(r.pnlPct)); c.pct.className = U.tone(r.pnl);
+      setText(c.liq, r.liq ? F.price(r.liq, i ? i.priceDp : 2) : '–');
+      c.liq.title = r.liq ? 'If ' + r.sym + (r.short ? ' rises' : ' falls') + ' to about this price and nothing else changes, positions are closed for you.' : 'Nothing is borrowed against this, or no price would close it.';
     });
   }
 
@@ -298,10 +310,10 @@
     return { sym: s.sym, side: s.side, type: s.type, qty: readNum($('tr-qty')), limit: s.type === 'limit' ? price : null, stop: s.type === 'stop' ? price : null, tif: s.type === 'market' ? 'day' : s.tif };
   }
   function priceForMax() {
-    var q = quote(), price = readNum($('tr-price'));
-    if (s.type === 'market') return q && q.ask ? q.ask : 0;
+    var q = quote(), price = readNum($('tr-price')), sell = s.side === 'sell', near = q ? (sell ? q.bid : q.ask) : 0;
+    if (s.type === 'market') return near || 0;
     if (!(price > 0)) return 0;
-    return s.type === 'limit' && q && q.tradable && q.ask && price >= q.ask ? q.ask : price;
+    return s.type === 'limit' && q && q.tradable && near && (sell ? price <= near : price >= near) ? near : price;
   }
   function usePrice(price) {
     if (!(price > 0)) return;
@@ -311,8 +323,9 @@
   }
   function words(d, est) {
     var what = F.qty(d.qty) + ' ' + s.sym;
-    if (d.type === 'market') return (d.side === 'buy' ? 'Buy ' : 'Sell ') + what + ' at market';
-    return 'Place ' + d.type + ' ' + d.side + ': ' + what + ' at ' + F.money(d.type === 'limit' ? d.limit : d.stop, dp());
+    var short = d.side === 'sell' && est && est.opens > 0 && est.opens >= d.qty - 1e-9;
+    if (d.type === 'market') return (d.side === 'buy' ? 'Buy ' : short ? 'Sell short ' : 'Sell ') + what + ' at market';
+    return 'Place ' + d.type + ' ' + (short ? 'short sale' : d.side) + ': ' + what + ' at ' + F.money(d.type === 'limit' ? d.limit : d.stop, dp());
   }
   function drawTicket() {
     var d = draft(), q = quote(), go = $('tr-go'), msgs = $('tr-msgs');
@@ -360,8 +373,8 @@
     });
   }
   function quick(pct) {
-    var max = s.side === 'sell' ? P.sellable(s.sym) : P.maxQty(s.sym, 'buy', priceForMax());
-    if (!(max > 0)) { U.toast(s.side === 'sell' ? 'You hold no ' + s.sym + ' to sell.' : (priceForMax() ? 'There is no cash free for this.' : 'There is no price to work the quantity out from yet.'), 'bad'); return; }
+    var max = P.maxQty(s.sym, s.side, priceForMax());
+    if (!(max > 0)) { U.toast(priceForMax() ? 'There is no buying power free for this.' : 'There is no price to work the quantity out from yet.', 'bad'); return; }
     var m = Math.pow(10, qdp()), qty = pct >= 100 ? max : Math.floor(max * pct / 100 * m + 1e-9) / m;
     $('tr-qty').value = String(parseFloat(qty.toFixed(qdp())));
     drawTicket();
@@ -466,7 +479,8 @@
     if (params.stop && s.type === 'stop') $('tr-price').value = String(params.stop);
 
     P.on(function (account, ev) {
-      if (ev.type === 'fill') U.toast((ev.fill.side === 'buy' ? 'Bought ' : 'Sold ') + F.qty(ev.fill.qty) + ' ' + ev.fill.sym + ' at ' + F.money(ev.fill.price, (M.find(ev.fill.sym) || {}).priceDp) + (ev.fill.how === 'history' ? ' (from price history).' : '.'), 'ok');
+      if (ev.type === 'closeout') U.toast('Positions were closed for you: the account was worth less than 25% of their size. "How this works" explains the rule.', 'bad');
+      if (ev.type === 'fill') U.toast((ev.forced ? 'Closed for you: ' : '') + (ev.fill.side === 'buy' ? (ev.forced ? 'bought ' : 'Bought ') : (ev.forced ? 'sold ' : 'Sold ')) + F.qty(ev.fill.qty) + ' ' + ev.fill.sym + ' at ' + F.money(ev.fill.price, (M.find(ev.fill.sym) || {}).priceDp) + (ev.fill.how === 'history' ? ' (from price history).' : '.'), 'ok');
       if (ev.type === 'expire') U.toast(ev.orders.length === 1 ? 'A day order for ' + ev.orders[0].sym + ' has ended.' : ev.orders.length + ' day orders have ended.', '');
       if (ev.type === 'cancel' && ev.order.note && ev.order.note.indexOf('Cancelled:') === 0) U.toast(ev.order.sym + ': ' + ev.order.note, 'bad');
       if (ev.type === 'reset' && ev.note) U.toast(ev.note, 'bad');

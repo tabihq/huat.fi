@@ -10,11 +10,12 @@
 </section>
 
 <div class="cards dk-kpis" id="pf-kpis">
-  <div class="card"><div class="k" title="Cash plus the value of everything you hold, at current prices.">Net worth</div><div class="v" id="pf-nav">&ndash;</div><div class="s" id="pf-day"></div></div>
+  <div class="card"><div class="k" title="Cash plus the value of everything you hold, minus what you are short, at current prices.">Net worth</div><div class="v" id="pf-nav">&ndash;</div><div class="s" id="pf-day"></div></div>
   <div class="card"><div class="k" title="Net worth minus the cash you started with. Unrealised is on what you still hold; realised is on what you have sold.">Total profit or loss</div><div class="v" id="pf-pnl">&ndash;</div><div class="s" id="pf-pnl-split"></div></div>
-  <div class="card"><div class="k" title="Cash in the account. Buying power is the cash not set aside for open buy orders.">Cash</div><div class="v" id="pf-cash">&ndash;</div><div class="s" id="pf-cash-split"></div></div>
+  <div class="card"><div class="k" title="Cash in the account; below zero while money is borrowed. Buying power is the value of new positions you can still open: twice the net worth, less the positions you have and what waiting orders set aside.">Cash</div><div class="v" id="pf-cash">&ndash;</div><div class="s" id="pf-cash-split"></div></div>
   <div class="card"><div class="k" title="Return: the change in net worth since the start, next to the same money held in the benchmark. Largest fall: the deepest drop from an earlier high. Sharpe: return for the risk taken. Beta: how strongly the account moves with the benchmark.">Risk and return</div><div class="v" id="pf-ret">&ndash;</div><div class="s" id="pf-risk"></div></div>
 </div>
+<p class="dk-margin-line" id="pf-margin" hidden></p>
 
 <div class="dk-grid" id="pf" data-layout="portfolio">
   <div class="dk-col dk-s8">
@@ -52,6 +53,7 @@
       <div class="box-h"><b>Rebalance preview</b></div>
       <div class="box-b dk-pad">
         <p id="pf-drift"></p>
+        <p class="note" id="pf-mix-note" hidden>This split and the suggested trades count what you hold and your cash. Borrowed money and short positions are left out, so treat them as a rough guide while you borrow.</p>
         <p><button type="button" class="ghost" id="pf-reb-btn" aria-expanded="false">Show suggested trades</button></p>
         <div id="pf-reb" hidden></div>
         <p class="note">A preview only: nothing is placed. Each link opens the Trade page with the order filled in.</p>

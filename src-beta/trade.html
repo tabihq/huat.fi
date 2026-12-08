@@ -77,9 +77,15 @@
             <div><dt>Estimated price</dt><dd id="tr-est-price">&ndash;</dd></div>
             <div><dt>Estimated amount</dt><dd id="tr-est-amount">&ndash;</dd></div>
             <div><dt>Fee</dt><dd>$0.00</dd></div>
-            <div><dt>Buying power</dt><dd id="tr-bp">&ndash;</dd></div>
+            <div><dt title="The value of new positions you can still open: twice what the account is worth, less the positions you have and what waiting orders set aside.">Buying power</dt><dd id="tr-bp">&ndash;</dd></div>
             <div><dt>Cash after</dt><dd id="tr-after">&ndash;</dd></div>
             <div><dt>Position after</dt><dd id="tr-pos-after">&ndash;</dd></div>
+          </dl>
+          <dl class="dk-kv dk-well dk-margin" id="tr-margin" hidden>
+            <div><dt title="Cash plus what you hold, minus what you are short, at current prices.">Account value</dt><dd id="tr-nav">&ndash;</dd></div>
+            <div><dt title="Money borrowed to buy more than your cash covers. Nothing is charged for it.">Borrowed</dt><dd id="tr-borrowed">&ndash;</dd></div>
+            <div><dt title="What it would cost now to buy back everything you have sold short.">Short positions</dt><dd id="tr-short">&ndash;</dd></div>
+            <div><dt title="When the account is worth less than 25% of the size of its positions, they are closed for you at the market.">Closed for you below</dt><dd id="tr-close">&ndash;</dd></div>
           </dl>
           <div id="tr-msgs" aria-live="polite"></div>
           <button type="submit" class="dk-go dk-buy" id="tr-go" disabled>Enter a quantity</button>
