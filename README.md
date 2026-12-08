@@ -1,6 +1,6 @@
 # huat.fi
 
-The pages behind [huat.fi](https://huat.fi). A free market dashboard made of plain web pages: price chart, stock screens, economic calendar, US Treasury yield curve, bond calculator and currency board. No server, no sign-up, no ads.
+The pages behind [huat.fi](https://huat.fi). A free market dashboard made of plain web pages: market panels, company research, a paper-trading desk, price chart, stock screener, economic calendar, US Treasury yield curve, bond calculator and currency board. No server, no sign-up, no ads.
 
 ## How it works
 
@@ -15,7 +15,8 @@ The pages behind [huat.fi](https://huat.fi). A free market dashboard made of pla
 | Trollbox chat (home page) | Messages are relayed by ntfy.sh, a free public message service, straight between visitors' browsers; nothing is stored by this site |
 | Live headlines (home page) | Public posts of a few news accounts, read from Bluesky's public address by the visitor's browser; a Telegram tab with the last day's posts of a few public Telegram channels, read from their public preview pages when the site is built and kept from one build to the next; an X tab that tries a list on X with X's own embed |
 | Home-page market panels (indices, sector map, movers, news, currencies, commodities, crypto), price chart, stock screener, economic calendar | TradingView's embeddable widgets (they load their own data in the visitor's browser) |
-| Four exact stock scans | Links to Finviz's free screener |
+| Trade, Portfolio | Crypto and share-token prices from Kraken's public market data, read by the visitor's browser |
+| Research, Screener | Company figures from SEC EDGAR, collected by `refresh_research.py` |
 
 The bond calculator does its sums in the visitor's browser.
 
@@ -32,25 +33,25 @@ Pages link to each other without `.html` (`/chart`, not `/chart.html`). GitHub P
 
 ## Editing
 
-- Page text and layout: the files in `src/`.
+- Page text and layout: the files in `src-beta/`, tried at /beta first; `python promote.py` then copies them to `src/`, the main site (see below). Do not edit `src/` by hand: the next promotion would overwrite it.
 - Site name, currencies, maturities: the top of `build.py`.
 
 ## The beta copy
 
-`src-beta/` is a second, separate copy of the pages and the stylesheet, for trying out a different look. It is built with the same data and published at [huat.fi/beta](https://huat.fi/beta/). Nothing in `src-beta/` is used by the main site, so changes there cannot break it. The beta pages ask search engines not to list them, carry a small "beta" mark that leads back to the main site, and keep their own saved tile layout in the visitor's browser.
+`src-beta/` is a second, separate copy of the pages, scripts and stylesheet, where new designs and features are tried first. It is built with the same data and published at [huat.fi/beta](https://huat.fi/beta/). Nothing in `src-beta/` is used by the main site, so changes there cannot break it. The beta pages ask search engines not to list them and carry a small "beta" mark that leads back to the main site.
 
-The beta copy currently wears the "huat.fi Terminal" look designed in Stitch (near-black surfaces, amber accents, sharp corners, tight gaps). Its three typefaces (Instrument Sans, Red Hat Mono, Wix Madefor Display) are loaded from Google Fonts, which the beta pages' privacy note says; the main site loads no fonts.
+Both wear the "huat.fi Terminal" look designed in Stitch (near-black surfaces, amber accents, sharp corners, tight gaps). The three typefaces (Instrument Sans, Red Hat Mono, Wix Madefor Display) are served by the site itself from the `fonts/` folder, under the SIL Open Font License; the licence texts are in that folder. No page contacts Google.
 
-To move a beta design to the main site, copy the changed files from `src-beta/` to `src/` (leaving out the three beta-only touches: the `noindex` line and the "beta" mark in `base.html` with its style in `style.css`, and the `huat.beta.layout` names in `index.html`). Deleting `src-beta/` removes the beta pages at the next build.
+To move what is on beta to the main site, run `python promote.py` (`--dry-run` lists what would change). It copies all of `src-beta/` over `src/` and leaves out the three beta-only touches in `base.html`: the `noindex` line, the "beta" mark in the header and the words "Beta design" in the page foot. Everything a visitor's browser keeps (tile layout, watchlist, paper account) has the same name on both, so it carries over. The main site was first replaced by the beta copy this way on 8 December 2026; the tag `before-promotion-2026-12-08` marks the last commit before that. Deleting `src-beta/` removes the beta pages at the next build.
 
-### The desk pages (beta only)
+### The desk pages
 
-Three beta pages work in the visitor's browser and need no server:
+Three pages work in the visitor's browser and need no server:
 
 - **Trade** and **Portfolio** are a paper trading game: play money, simulated fills, no real orders, no keys, no account. The account is kept in the browser's own storage and can be saved to a file and restored. Prices are read by the browser from Kraken's public market data; stocks and funds are priced as Kraken's share tokens, which follow the share price but are not the official exchange price. Nothing of Kraken's is stored in this repository.
 - **Research** shows company figures from SEC EDGAR. `refresh_research.py` collects them by hand, now and then, into `src-beta/research/` (one small file per company and `universe.json`, the list of tickers). The SEC asks for a contact line with each request; the script reads it when it runs from a file outside this repository or from the environment variable `SEC_IDENTITY`, and never writes it anywhere. `python refresh_research.py --check` checks the files that are there.
 
-- **Price tape** (`tape.js`): TradingView's tape component under the header of every beta page, Markets included, with one list of names. It can be dragged sideways. A click stays in the tab and depends on the name: a company opens Research, anything else opens its price chart, on the Chart page too; only Trade keeps a click to itself, for a name the paper desk trades. The click is read from the component's own documented `tv-link-open` event. The tape is trimmed to a slim strip, 48 px with its frame: TradingView's logo keeps its corner and the sentence the component puts under the prices is not shown.
+- **Price tape** (`tape.js`): TradingView's tape component under the header of every page, Markets included, with one list of names. It can be dragged sideways. A click stays in the tab and depends on the name: a company opens Research, anything else opens its price chart, on the Chart page too; only Trade keeps a click to itself, for a name the paper desk trades. The click is read from the component's own documented `tv-link-open` event. The tape is trimmed to a slim strip, 48 px with its frame: TradingView's logo keeps its corner and the sentence the component puts under the prices is not shown.
 - **Watchlist**: a star on Research, on a Screener row and on Trade marks a company. The list is kept in the visitor's browser only and can be used as a Screener filter.
 - **Edit layout** (Markets and the desk pages): a panel that is made wider takes the width from its neighbours in the row, so no panel drops to another row by itself. The row arithmetic is `HuatRows` at the top of `layout.js`.
 - **Screener** lists every exchange-listed company that files with the SEC, one line each, from `src-beta/research/screener.json`. `python refresh_research.py --screener` builds that file from the SEC's two nightly bulk files, which are over a gigabyte each and stay in `.cache/`. Only the names tradable on the paper desk get a price; TradingView's screener is the page's second tab and is loaded only when that tab is opened.

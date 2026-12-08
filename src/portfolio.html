@@ -1,0 +1,111 @@
+<h1 class="sr">Paper portfolio</h1>
+<p class="note pf-top"><b>Paper trading.</b> Play money only. No real orders are placed. Fills are simulated; not investment advice. <span class="tag" id="pf-src"></span></p>
+<p class="dk-msg dk-warn" id="pf-unsaved" hidden>This browser is not keeping the paper account. It will be gone when the page closes.</p>
+
+<section class="box pf-first" id="pf-first" hidden aria-label="Getting started">
+  <div class="box-b dk-pad">
+    <p><b id="pf-first-cash"></b> of play money is waiting. Pick a stock, a fund or a coin on the Trade page, place a practice order, and this page shows how your account is doing.</p>
+    <p><a class="dk-go dk-buy pf-start" id="pf-first-link" href="trade">Go to the Trade page</a></p>
+  </div>
+</section>
+
+<div class="cards dk-kpis" id="pf-kpis">
+  <div class="card"><div class="k" title="Cash plus the value of everything you hold, minus what you are short, at current prices.">Net worth</div><div class="v" id="pf-nav">&ndash;</div><div class="s" id="pf-day"></div></div>
+  <div class="card"><div class="k" title="Net worth minus the cash you started with. Unrealised is on what you still hold; realised is on what you have sold.">Total profit or loss</div><div class="v" id="pf-pnl">&ndash;</div><div class="s" id="pf-pnl-split"></div></div>
+  <div class="card"><div class="k" title="Cash in the account; below zero while money is borrowed. Buying power is the value of new positions you can still open: twice the net worth, less the positions you have and what waiting orders set aside.">Cash</div><div class="v" id="pf-cash">&ndash;</div><div class="s" id="pf-cash-split"></div></div>
+  <div class="card"><div class="k" title="Return: the change in net worth since the start, next to the same money held in the benchmark. Largest fall: the deepest drop from an earlier high. Sharpe: return for the risk taken. Beta: how strongly the account moves with the benchmark.">Risk and return</div><div class="v" id="pf-ret">&ndash;</div><div class="s" id="pf-risk"></div></div>
+</div>
+<p class="dk-margin-line" id="pf-margin" hidden></p>
+
+<div class="dk-grid" id="pf" data-layout="portfolio">
+  <div class="dk-col dk-s8">
+    <section class="box" aria-label="Performance against the benchmark" data-id="performance" data-w="8" data-o="1">
+      <div class="box-h"><b>Performance against SPY</b><span id="pf-ranges"></span></div>
+      <div class="box-b dk-pad dk-low"><div class="dk-chart" id="pf-chart" style="--dk-h:260px"><p class="dk-loading">Working out the history.</p></div><p class="note" id="pf-chart-note"></p></div>
+    </section>
+    <section class="box" aria-label="Holdings" data-id="holdings" data-w="8" data-o="3">
+      <div class="box-h"><b>Holdings</b><span id="pf-filters"></span></div>
+      <div class="box-b dk-scroll" id="pf-holdings" style="--dk-max:520px"></div>
+    </section>
+    <section class="box" aria-label="Activity" data-id="activity" data-w="8" data-o="5">
+      <div class="box-h"><span id="pf-act-tabs"></span></div>
+      <div class="box-b dk-scroll" id="pf-activity"></div>
+    </section>
+  </div>
+  <div class="dk-col dk-split">
+    <section class="box" aria-label="Allocation" data-id="allocation" data-w="4" data-o="2">
+      <div class="box-h"><b>Allocation</b></div>
+      <div class="box-b dk-pad">
+        <div id="pf-donut"></div>
+        <h3 class="pf-h">Target against actual</h3>
+        <div class="dk-bars" id="pf-bars"></div>
+        <form id="pf-targets" class="pf-targets" novalidate>
+          <label>Stocks %<input id="pf-t-stock" inputmode="decimal" autocomplete="off"></label>
+          <label>Funds %<input id="pf-t-etf" inputmode="decimal" autocomplete="off"></label>
+          <label>Crypto %<input id="pf-t-crypto" inputmode="decimal" autocomplete="off"></label>
+          <label>Cash %<input id="pf-t-cash" inputmode="decimal" autocomplete="off"></label>
+          <button type="submit" class="ghost">Save targets</button>
+        </form>
+        <p class="dk-msg" id="pf-t-msg" role="status"></p>
+      </div>
+    </section>
+    <section class="box" aria-label="Rebalance preview" data-id="rebalance" data-w="4" data-o="4">
+      <div class="box-h"><b>Rebalance preview</b></div>
+      <div class="box-b dk-pad">
+        <p id="pf-drift"></p>
+        <p class="note" id="pf-mix-note" hidden>This split and the suggested trades count what you hold and your cash. Borrowed money and short positions are left out, so treat them as a rough guide while you borrow.</p>
+        <p><button type="button" class="ghost" id="pf-reb-btn" aria-expanded="false">Show suggested trades</button></p>
+        <div id="pf-reb" hidden></div>
+        <p class="note">A preview only: nothing is placed. Each link opens the Trade page with the order filled in.</p>
+      </div>
+    </section>
+    <section class="box" aria-label="Account" data-id="account" data-w="4" data-o="6">
+      <div class="box-h"><b>Account</b></div>
+      <div class="box-b dk-pad">
+        <p class="note">The account is kept in this browser only. Nothing is sent anywhere, and clearing this site's data removes it. To use it on another device, move it with a code or a link below.</p>
+        <p class="pf-row"><button type="button" class="ghost" id="pf-backup">Download a backup</button> <button type="button" class="ghost" id="pf-copy">Copy backup text</button></p>
+        <p class="note"><b>Move to another device.</b> Copy a code or a link here, then open the link on the other device, or paste the code there under "Restore from a backup". Nothing is stored or sent by this site: the code is the account itself, so whoever has it has a copy.</p>
+        <p class="pf-row"><button type="button" class="ghost" id="pf-tcode">Copy transfer code</button> <button type="button" class="ghost" id="pf-tlink">Copy link</button></p>
+        <p class="dk-msg" id="pf-move-msg" role="status"></p>
+        <details><summary>Restore from a backup</summary>
+          <p><label for="pf-file">Choose a backup file</label> <input type="file" id="pf-file" accept=".json,.txt,application/json,text/plain"></p>
+          <p><label for="pf-paste">or paste the backup text or a transfer code</label><textarea id="pf-paste" rows="3" spellcheck="false"></textarea></p>
+          <p><button type="button" class="ghost" id="pf-restore">Restore</button></p>
+          <p class="dk-msg" id="pf-restore-msg" role="alert"></p>
+        </details>
+        <details><summary>Start again</summary>
+          <p><label for="pf-start-cash">Starting cash</label> <select id="pf-start-cash"><option value="10000">$10,000</option><option value="100000" selected>$100,000</option><option value="1000000">$1,000,000</option></select>
+          <button type="button" class="dk-danger" id="pf-reset">Start again</button></p>
+        </details>
+        <details><summary>How this works</summary><ul class="dk-notes" id="pf-rules"></ul></details>
+        <p class="note" id="pf-token-note" hidden>Stocks and funds here are priced as tokens traded on Kraken that follow the share price. That is Kraken's price for the token, not the official stock exchange price, and the two can differ, most of all when the US market is closed.</p>
+        <p class="note">Prices: Kraken public market data, read by your browser.</p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<style>
+.pf-top { margin: 0 0 var(--gap); }
+.pf-first { margin: 0 0 var(--gap); }
+.pf-start { display: inline-block; width: auto; padding: 8px 16px; text-decoration: none; }
+.pf-h { font: 600 11px/14px var(--ui); letter-spacing: .4px; text-transform: uppercase; color: var(--dim); margin: 12px 0 6px; }
+.pf-targets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; align-items: end; }
+.pf-targets label { font: 600 11px/14px var(--ui); color: var(--dim); display: grid; gap: 2px; }
+.pf-targets input { width: 100%; min-height: 32px; font: 13px var(--mono); text-align: right; background: var(--low); color: var(--text); border: 1px solid var(--line); border-radius: var(--rad); padding: 0 6px; }
+.pf-targets button { grid-column: 1 / -1; min-height: 32px; }
+#pf-paste { width: 100%; font: 12px var(--mono); background: var(--low); color: var(--text); border: 1px solid var(--line); border-radius: var(--rad); }
+#pf details { margin: 8px 0; }
+#pf-holdings table, #pf-activity table, #pf-reb table { width: 100%; }
+.pf-w { display: inline-block; width: 40px; height: 4px; background: var(--high); vertical-align: middle; margin-left: 6px; }
+.pf-w i { display: block; height: 100%; background: var(--accent); }
+.pf-row button, #pf details button { min-height: 32px; }
+</style>
+
+<script src="ui.js?v={{v}}"></script>
+<script src="charts.js?v={{v}}"></script>
+<script src="market.js?v={{v}}"></script>
+<script src="paper.js?v={{v}}"></script>
+<script src="perf.js?v={{v}}"></script>
+<script src="page-portfolio.js?v={{v}}"></script>
+<script src="layout.js?v={{v}}"></script>

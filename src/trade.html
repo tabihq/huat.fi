@@ -1,0 +1,122 @@
+<h1 class="sr">Paper trading</h1>
+<p class="note tr-top"><b>Paper trading.</b> Play money only. No real orders are placed. Fills are simulated; not investment advice.</p>
+
+<div class="dk-grid" id="tr" data-layout="trade">
+  <section class="dk-banner dk-full dk-p1" aria-label="Instrument">
+    <div class="dk-id">
+      <h2 class="dk-sym" id="tr-sym">&ndash;</h2>
+      <span class="tag dk-quiet" id="tr-cls"></span>
+      <span class="tag dk-warn" id="tr-token" hidden title="This is Kraken's price for a token that follows the share. It is not the official stock exchange price.">Token price</span>
+      <span class="tag dk-bad" id="tr-closed" hidden>Market closed</span>
+      <p class="dk-name" id="tr-name"></p>
+    </div>
+    <div class="dk-px"><div class="dk-last" id="tr-last">&ndash;</div><div class="dk-chg" id="tr-chg"></div></div>
+    <dl class="dk-stats">
+      <div><dt>Bid &times; size</dt><dd class="up" id="tr-bid">&ndash;</dd></div>
+      <div><dt>Ask &times; size</dt><dd class="down" id="tr-ask">&ndash;</dd></div>
+      <div><dt>Volume today</dt><dd id="tr-vol">&ndash;</dd></div>
+    </dl>
+    <div class="dk-tools">
+      <div id="tr-pick"></div>
+      <button type="button" class="ghost" id="tr-star" aria-pressed="false" title="Keep this name on your watchlist, in this browser only">Watch</button>
+      <a class="dk-link" id="tr-research" href="research" hidden>Company figures</a>
+      <span class="tag" id="tr-src"></span>
+    </div>
+  </section>
+  <p class="dk-full tr-watch" id="tr-watch" hidden></p>
+
+  <div class="dk-col dk-s6">
+    <section class="box dk-p3" aria-label="Price chart" data-id="chart" data-w="6" data-o="1">
+      <div class="box-h"><b>Price</b><span id="tr-sizes"></span></div>
+      <div class="box-b dk-pad dk-low"><div class="dk-chart" id="tr-chart" style="--dk-h:340px"><p class="dk-loading">Loading prices.</p></div></div>
+    </section>
+    <section class="box dk-grow dk-p6" aria-label="Orders, positions and fills" data-id="blotter" data-w="6" data-o="4">
+      <div class="box-h"><span id="tr-tabs"></span><span class="dim" id="tr-day"></span></div>
+      <div class="box-b dk-scroll" id="tr-blotter"></div>
+    </section>
+  </div>
+
+  <div class="dk-col dk-s3 dk-split">
+    <section class="box dk-p4" aria-label="Order book" data-id="book" data-w="3" data-o="2">
+      <div class="box-h"><b>Order book</b><select id="tr-book-step" class="tr-step" aria-label="Price step of the rows" title="Merge price levels into steps of this size" hidden></select><span class="tabs tr-side" id="tr-book-side" style="margin-left:4px" role="group" aria-label="Which side of the book to show"><button type="button" data-side="both" aria-pressed="true" title="Bids and asks">Both</button><button type="button" data-side="bids" aria-pressed="false" title="Buy orders only (bids)">Buy</button><button type="button" data-side="asks" aria-pressed="false" title="Sell orders only (asks)">Sell</button></span></div>
+      <div class="box-b"><div class="dk-book" id="tr-book"><p class="dk-loading">Loading the book.</p></div></div>
+    </section>
+    <section class="box dk-grow dk-p5" aria-label="Time and sales" data-id="tape" data-w="3" data-o="5">
+      <div class="box-h"><b>Time and sales</b></div>
+      <div class="box-b dk-scroll">
+        <table class="dk-table dk-tape"><thead><tr><th scope="col" class="l">Time</th><th scope="col">Price</th><th scope="col">Size</th></tr></thead>
+        <tbody id="tr-tape"><tr><td colspan="3" class="dk-loading">Loading trades.</td></tr></tbody></table>
+      </div>
+    </section>
+  </div>
+
+  <div class="dk-col dk-s3">
+    <section class="box dk-p2" aria-label="Order ticket" data-id="ticket" data-w="3" data-o="3">
+      <div class="box-h"><b>Order ticket</b><span class="tag dk-quiet">Play money</span></div>
+      <div class="box-b dk-pad">
+        <form class="dk-ticket" id="tr-form" novalidate>
+          <div class="dk-bs" role="group" aria-label="Side">
+            <button type="button" class="dk-buy" id="tr-buy" aria-pressed="true">Buy</button>
+            <button type="button" class="dk-sell" id="tr-sell" aria-pressed="false">Sell</button>
+          </div>
+          <div class="dk-field"><span class="dk-label">Order type</span><div class="dk-seg" id="tr-type"></div></div>
+          <div class="dk-field">
+            <div class="dk-field-h"><label for="tr-qty">Quantity</label><span class="dim" id="tr-amount"></span></div>
+            <div class="dk-inbox"><input id="tr-qty" inputmode="decimal" autocomplete="off" aria-describedby="tr-msgs"><span class="dk-unit" id="tr-unit"></span></div>
+            <div class="dk-quick" role="group" aria-label="Quick quantity">
+              <button type="button" data-pct="25">25%</button><button type="button" data-pct="50">50%</button><button type="button" data-pct="75">75%</button><button type="button" data-pct="100">Max</button>
+            </div>
+          </div>
+          <div class="dk-field" id="tr-price-field" hidden>
+            <div class="dk-field-h"><label for="tr-price" id="tr-price-label">Limit price</label>
+              <span><button type="button" class="dk-mini" data-px="bid">Bid</button> <button type="button" class="dk-mini" data-px="mid">Mid</button> <button type="button" class="dk-mini" data-px="ask">Ask</button></span></div>
+            <div class="dk-inbox"><input id="tr-price" inputmode="decimal" autocomplete="off" aria-describedby="tr-msgs"><span class="dk-unit">USD</span></div>
+          </div>
+          <div class="dk-field" id="tr-tif-field"><span class="dk-label">Lasts</span><div class="dk-seg" id="tr-tif"></div></div>
+          <dl class="dk-kv dk-well">
+            <div><dt>Estimated price</dt><dd id="tr-est-price">&ndash;</dd></div>
+            <div><dt>Estimated amount</dt><dd id="tr-est-amount">&ndash;</dd></div>
+            <div><dt>Fee</dt><dd>$0.00</dd></div>
+            <div><dt title="The value of new positions you can still open: twice what the account is worth, less the positions you have and what waiting orders set aside.">Buying power</dt><dd id="tr-bp">&ndash;</dd></div>
+            <div><dt>Cash after</dt><dd id="tr-after">&ndash;</dd></div>
+            <div><dt>Position after</dt><dd id="tr-pos-after">&ndash;</dd></div>
+          </dl>
+          <dl class="dk-kv dk-well dk-margin" id="tr-margin" hidden>
+            <div><dt title="Cash plus what you hold, minus what you are short, at current prices.">Account value</dt><dd id="tr-nav">&ndash;</dd></div>
+            <div><dt title="Money borrowed to buy more than your cash covers. Nothing is charged for it.">Borrowed</dt><dd id="tr-borrowed">&ndash;</dd></div>
+            <div><dt title="What it would cost now to buy back everything you have sold short.">Short positions</dt><dd id="tr-short">&ndash;</dd></div>
+            <div><dt title="When the account is worth less than 25% of the size of its positions, they are closed for you at the market.">Closed for you below</dt><dd id="tr-close">&ndash;</dd></div>
+          </dl>
+          <div id="tr-msgs" aria-live="polite"></div>
+          <button type="submit" class="dk-go dk-buy" id="tr-go" disabled>Enter a quantity</button>
+        </form>
+      </div>
+    </section>
+    <section class="box" aria-label="How this works" data-id="how" data-w="3" data-o="6">
+      <div class="box-b dk-pad">
+        <p class="dk-msg dk-warn" id="tr-unsaved" hidden>This browser is not keeping the paper account. It will be gone when the page closes.</p>
+        <p class="note" id="tr-token-note" hidden></p>
+        <details><summary>How this works</summary><ul class="dk-notes" id="tr-rules"></ul></details>
+        <p class="note">Prices: Kraken public market data, read by your browser. Your account is on the <a id="tr-portfolio" href="portfolio">Portfolio</a> page.</p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<style>
+.tr-watch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; color: var(--dim); font: 500 11px/14px var(--mono); text-transform: uppercase; }
+.tr-watch button { min-height: 24px; padding: 2px 8px; }
+.tr-watch button[aria-current="true"], #tr-star[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.tr-watch[hidden] { display: none; }
+.tr-top { margin: 0 0 var(--gap); }
+#tr-blotter table { width: 100%; }
+#tr-book .dk-lv { width: 100%; }
+</style>
+
+<script src="ui.js?v={{v}}"></script>
+<script src="charts.js?v={{v}}"></script>
+<script src="market.js?v={{v}}"></script>
+<script src="paper.js?v={{v}}"></script>
+<script src="perf.js?v={{v}}"></script>
+<script src="page-trade.js?v={{v}}"></script>
+<script src="layout.js?v={{v}}"></script>

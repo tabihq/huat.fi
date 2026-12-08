@@ -31,7 +31,7 @@ LOCAL = {"/_tests/": HERE / "tests", "/_src/": HERE / "src-beta", "/_dev/": HERE
 def dev_page(name: str) -> bytes:
     """One beta page, made the way build.py makes it, from the files as they are right now."""
     import build   # here and not at the top: the preview should start even while build.py is being changed
-    pages = [build.PAGES[0], *build.BETA_PAGES, *build.PAGES[1:]]
+    pages = build.PAGES
     file, title = next(((f, t) for f, _, t in pages if f == f"{name}.html"), (f"{name}.html", name.capitalize()))
     body = (build.BETA_SRC / file).read_text(encoding="utf-8")
     try:   # the day's data of the last full build, for pages that show any

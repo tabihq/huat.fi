@@ -1,5 +1,36 @@
-<h1>Stock screens</h1>
-<p class="lead">Browse and sort US-listed shares without leaving the page. Pick a view, click a column heading to sort by it, and use the <b>Filters</b> button inside the table to narrow the list.</p>
+<h1 class="sr">Stock screener</h1>
+<div class="sc-top"><span id="sc-tabs"></span><span class="note" id="sc-count"></span><span class="tag" id="sc-src"></span></div>
+
+<p class="sc-top" id="sc-preset-row"><span class="dim">Presets</span><span class="tabs" id="sc-presets" role="group" aria-label="Ready-made screens"></span><span class="note" id="sc-preset-note" role="status"></span></p>
+
+<div class="dk-grid" id="sc-list" data-layout="screener">
+  <aside class="box" aria-label="Filters" data-id="filters" data-w="2" data-o="1">
+    <div class="box-h"><b>Filters</b><button type="button" class="ghost" id="sc-reset">Reset</button></div>
+    <form class="box-b dk-pad" id="sc-filters" novalidate>
+      <label>Ticker or name<input id="sc-q" type="search" autocomplete="off" spellcheck="false"></label>
+      <label>Sector<select id="sc-sector"><option value="">Any</option></select></label>
+      <label title="The value of the shares held by the public, as each company states it on the cover of its annual report. It is not today's market value.">Size: public float, as stated in the annual report<select id="sc-float"></select></label>
+      <label title="Needs a price, so it keeps only names tradable on the paper desk.">Price to earnings (tradable names only)<select id="sc-pe"></select></label>
+      <label>Revenue, last fiscal year<select id="sc-rev"></select></label>
+      <label>Revenue growth<select id="sc-g1"></select></label>
+      <label>Net margin<select id="sc-nm"></select></label>
+      <label>Return on equity<select id="sc-roe"></select></label>
+      <label>Debt to equity<select id="sc-de"></select></label>
+      <label class="sc-check"><input type="checkbox" id="sc-watch"> My watchlist only</label>
+      <label class="sc-check"><input type="checkbox" id="sc-traded"> Tradable on the paper desk only</label>
+      <label class="sc-check"><input type="checkbox" id="sc-first" checked> Tradable names first</label>
+    </form>
+  </aside>
+  <section class="box" aria-label="Companies" data-id="companies" data-w="10" data-o="2">
+    <div class="box-b dk-scroll" id="sc-table" style="--dk-max:none"><p class="dk-loading">Loading the list of companies.</p></div>
+    <div class="box-f sc-pages"><span><span id="sc-showing"></span><span id="sc-more" hidden> · Scroll sideways for more columns ↔</span></span><span><button type="button" class="ghost" id="sc-prev" disabled>Previous</button> <button type="button" class="ghost" id="sc-next" disabled>Next</button></span></div>
+  </section>
+</div>
+<p class="note" id="sc-foot"><span id="sc-source"></span> A row opens the company's Research page when this site has its figures, otherwise its filings at the SEC. A screen is a starting list, not a recommendation.</p>
+
+<div id="sc-tv" hidden>
+<p class="lead">Browse and sort US-listed shares with TradingView's table. Pick a view, click a column heading to sort by it, and use the <b>Filters</b> button inside the table to narrow the list.</p>
+
 
 <div class="tabs" id="tabs" role="group" aria-label="Screener view">
   <button type="button" data-v="big">Biggest companies</button>
@@ -57,9 +88,64 @@
     tag.text = JSON.stringify({ width: '100%', height: '100%', defaultColumn: v.column, defaultScreen: v.screen, market: 'america',
                                 showToolbar: true, colorTheme: 'dark', isTransparent: false, locale: 'en' });
     box.appendChild(tag);
-    if (remember) history.replaceState(null, '', key === 'big' ? location.pathname : '?v=' + key);
+    if (remember) history.replaceState(null, '', '?v=' + key + (new URLSearchParams(location.search).get('mock') === '1' ? '&mock=1' : ''));
   }
   buttons.forEach(b => b.addEventListener('click', () => show(b.dataset.v, true)));
-  show(new URLSearchParams(location.search).get('v') || 'big', false);
+  // Loaded only when its tab is opened: TradingView is not contacted before that.
+  let started = false;
+  document.addEventListener('sc-tv-open', e => { if (!started) { started = true; show(e.detail || 'big', false); } });
 })();
 </script>
+</div>
+
+<style>
+.sc-top { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 var(--gap); }
+.sc-top .note { margin: 0; flex: 1 1 auto; }
+#sc-presets { margin: 0; }
+#sc-preset-row[hidden] { display: none; }
+#sc-list { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: var(--gap); align-items: start; }
+#sc-list[hidden] { display: none; }
+/* The list has more columns than the other desk pages, so this page may grow wider. When the table still does not fit it scrolls sideways inside its panel, with the symbol pinned on the left and the links on the right. */
+body.wide main:has(> #sc-list) { max-width: 1880px; }
+#sc-table.sc-more-l .dk-stick { box-shadow: 8px 0 8px -6px rgba(0, 0, 0, .7); }
+#sc-table.sc-more-r .dk-stick-r { box-shadow: -8px 0 8px -6px rgba(0, 0, 0, .7); }
+#sc-table .dk-stick, #sc-table .dk-stick-r { z-index: 1; }
+#sc-table thead .dk-stick, #sc-table thead .dk-stick-r { z-index: 3; }
+#sc-more[hidden] { display: none; }
+@media (max-width: 760px) { #sc-table .dk-stick-r { position: static; box-shadow: none; } }   /* on a phone two pinned columns would leave no room for the figures */
+#sc-list > * { grid-column: auto; }
+.sc-pages > span { cursor: auto; }
+@media (max-width: 900px) { #sc-list { grid-template-columns: minmax(0, 1fr); } }
+#sc-filters { display: grid; gap: 8px; }
+#sc-filters label { display: grid; gap: 2px; font: 600 11px/14px var(--ui); color: var(--dim); }
+#sc-filters input[type="search"], #sc-filters select { width: 100%; min-height: 30px; font: 12px var(--ui); background: var(--low); color: var(--text); border: 1px solid var(--line); border-radius: var(--rad); padding: 0 6px; }
+#sc-filters .sc-check { display: flex; flex-direction: row; justify-content: flex-start; gap: 6px; align-items: center; font-weight: 400; color: var(--text); text-align: left; }
+#sc-filters .sc-check input { width: auto; flex: none; margin: 0; }
+#sc-filters .sc-check { text-transform: none; letter-spacing: 0; font-size: 12px; }
+#sc-table table { width: 100%; }
+#sc-table tr[data-sym] { cursor: pointer; }
+#sc-table .sc-sort { all: unset; cursor: pointer; font: inherit; color: inherit; white-space: nowrap; }
+#sc-table .sc-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#sc-table .sc-name { white-space: normal; min-width: 200px; max-width: 280px; }
+#sc-table .sc-name b { display: block; font-weight: 600; }
+#sc-table .sc-name span { color: var(--dim); font-size: 11px; }
+#sc-table .sc-tag { margin-left: 6px; }
+#sc-table .sc-star { all: unset; cursor: pointer; margin-right: 6px; color: var(--dim); font-size: 14px; line-height: 1; }
+#sc-table .sc-star[aria-pressed="true"] { color: var(--accent); }
+#sc-table .sc-star:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#sc-table .sc-links { white-space: nowrap; }
+#sc-table .sc-act { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--rad); background: var(--high); color: var(--text); font: 600 10px/14px var(--ui); letter-spacing: .4px; text-transform: uppercase; text-decoration: none; }
+#sc-table .sc-act:hover { border-color: var(--accent); }
+#sc-table .sc-act svg { display: block; }
+#sc-table .sc-act { vertical-align: middle; }
+#sc-table .sc-act-res { margin-left: 0; color: var(--accent); }
+#sc-table .sc-links > .dk-link { display: inline-block; min-width: 76px; }
+#sc-table .sc-act-trade { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.sc-pages { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; font-size: 12px; color: var(--dim); }
+.sc-pages button { min-height: 28px; }
+</style>
+
+<script src="ui.js?v={{v}}"></script>
+<script src="market.js?v={{v}}"></script>
+<script src="page-screener.js?v={{v}}"></script>
+<script src="layout.js?v={{v}}"></script>

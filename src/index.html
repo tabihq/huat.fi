@@ -1,33 +1,6 @@
 <h1 class="sr">Markets now: world markets on one screen</h1>
 
-<!-- Price tape. TradingView's tape component, which scrolls by itself. The small script before it keeps a handle on the
-     component's inner parts, so that the script further down can let visitors drag the tape back and forth and can
-     even out the spacing between prices. TradingView's credit line under the tape is part of the component and stays. -->
-<div class="tape">
-  <script>
-  // The tape and the pieces it is made of (all named tv-...) keep their insides in sealed-off areas of the page. This
-  // notes down where each area is when it is created, and changes nothing else about how they work.
-  window.tapeParts = new WeakMap();
-  (function () {
-    var make = Element.prototype.attachShadow;
-    Element.prototype.attachShadow = function (options) {
-      var area = make.call(this, options);
-      if (this.localName.indexOf('tv-') === 0) window.tapeParts.set(this, area);
-      if (this.localName === 'tv-attribution-boundary') {
-        // TradingView's credit line sits 22 px under the prices, which makes the tape bottom-heavy: move it up 9 px.
-        // It stays whole, readable and clickable. (style.css gives .tape the matching height.)
-        var rule = document.createElement('style');
-        rule.textContent = '.bottom-link { margin-top: -9px; position: relative; }';
-        area.appendChild(rule);
-      }
-      return area;
-    };
-  })();
-  </script>
-  <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-ticker-tape.js"></script>
-  <tv-ticker-tape id="tape" theme="dark" transparent hide-chart hide-logo item-size="compact"
-    symbols="FOREXCOM:SPXUSD,FOREXCOM:NSXUSD,FOREXCOM:DJI,CAPITALCOM:VIX,CAPITALCOM:DXY,FX:EURUSD,FX:USDJPY,OANDA:USDSGD,OANDA:XAUUSD,TVC:USOIL,COINBASE:BTCUSD,COINBASE:ETHUSD"></tv-ticker-tape>
-</div>
+<!-- The price tape under the header is put there by tape.js, as on every page. -->
 
 <div class="editbar" id="editbar" hidden>
   <span class="grow">Drag a tile by its title to move it, and drag its bottom-right corner to make it any size, larger or smaller. Tiles slot into the free space after the tile before them. Your layout is saved in this browser only.</span>
@@ -44,7 +17,7 @@
       <div class="tradingview-widget-container" style="height:100%;width:100%">
         <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
         <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
-        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": false, "backgroundColor": "#151b23", "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": false, "backgroundColor": "#0F1115", "colorTheme": "dark", "locale": "en", "symbolsGroups": [
           {"name": "United States", "symbols": [
             {"name": "FOREXCOM:SPXUSD", "displayName": "S&P 500"},
             {"name": "FOREXCOM:NSXUSD", "displayName": "Nasdaq 100"},
@@ -68,7 +41,7 @@
   </section>
 
   <section class="box tall" data-id="map" style="--w:16">
-    <div class="box-h"><b>S&amp;P 500 by sector</b><span class="tag">15 min late</span></div>
+    <div class="box-h"><b>S&amp;P 500 by sector</b><span class="tag late">15 min late</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
         <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
@@ -80,7 +53,7 @@
   </section>
 
   <section class="box tall" data-id="mov" style="--w:12">
-    <div class="box-h"><b>US movers</b><span class="tag">15 min late</span></div>
+    <div class="box-h"><b>US movers</b><span class="tag late">15 min late</span></div>
     <div class="box-b">
       <div class="tradingview-widget-container" style="height:100%;width:100%">
         <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
@@ -145,7 +118,7 @@
       <div class="tradingview-widget-container" style="height:100%;width:100%">
         <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
         <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
-        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": false, "backgroundColor": "#151b23", "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": false, "backgroundColor": "#0F1115", "colorTheme": "dark", "locale": "en", "symbolsGroups": [
           {"name": "Against the US dollar", "symbols": [
             {"name": "FX:EURUSD", "displayName": "EUR/USD (euro)"},
             {"name": "FX:GBPUSD", "displayName": "GBP/USD (pound)"},
@@ -168,7 +141,7 @@
       <div class="tradingview-widget-container" style="height:100%;width:100%">
         <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
         <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
-        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": false, "backgroundColor": "#151b23", "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": false, "backgroundColor": "#0F1115", "colorTheme": "dark", "locale": "en", "symbolsGroups": [
           {"name": "Metals", "symbols": [
             {"name": "OANDA:XAUUSD", "displayName": "Gold"},
             {"name": "OANDA:XAGUSD", "displayName": "Silver"},
@@ -196,7 +169,7 @@
       <div class="tradingview-widget-container" style="height:100%;width:100%">
         <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
         <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
-        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": false, "backgroundColor": "#151b23", "colorTheme": "dark", "locale": "en", "symbolsGroups": [
+        {"width": "100%", "height": "100%", "showSymbolLogo": false, "isTransparent": false, "backgroundColor": "#0F1115", "colorTheme": "dark", "locale": "en", "symbolsGroups": [
           {"name": "Top 15 by market value", "symbols": [
             {"name": "COINBASE:BTCUSD", "displayName": "BTC"},
             {"name": "COINBASE:ETHUSD", "displayName": "ETH"},
@@ -263,120 +236,9 @@
   <tr><td class="l">Fed rate odds</td><td class="l"><a href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" rel="noopener" target="_blank">CME FedWatch</a></td><td class="wrap">What futures traders expect from the next Federal Reserve meetings.</td></tr>
 </table></div></div>
 
-<aside class="troll" id="troll" aria-label="Trollbox chat">
-  <button type="button" class="troll-tab" id="trolltab" aria-expanded="false">Trollbox<span class="troll-new" id="trollnew" hidden></span></button>
-  <div class="troll-panel" id="trollpanel" hidden>
-    <div class="troll-h"><b>Trollbox</b><span class="troll-who" id="trollwho"></span><button type="button" class="ghost" id="trollclose" aria-label="Close the chat">✕</button></div>
-    <div class="troll-log" id="trolllog" aria-live="polite"></div>
-    <form class="troll-form" id="trolljoin" autocomplete="off">
-      <input id="trollname" maxlength="20" placeholder="Pick a username" aria-label="Username" required>
-      <button type="submit">Join</button>
-    </form>
-    <form class="troll-form" id="trollsend" autocomplete="off" hidden>
-      <input id="trolltext" maxlength="280" placeholder="Say something…" aria-label="Message" required>
-      <button type="submit">Send</button>
-    </form>
-    <p class="troll-note" id="trollnote">Public chat: anyone can read it and anyone can use any name. Messages disappear after 12 hours. Do not post personal details. Nothing said here is advice.</p>
-  </div>
-</aside>
 
+<script src="layout.js?v={{v}}"></script>
 <script>
-// Trollbox: a small public chat docked at the bottom of the screen. Messages travel through ntfy.sh, a free public
-// message relay that needs no account: a visitor's browser posts to one shared topic and listens to it. Nothing is
-// contacted until the visitor opens the chat. Everything received is treated as plain text from a stranger.
-(function () {
-  const RELAY = 'https://ntfy.sh/huatfi-trollbox';
-  // Wiping the chat: set this to the current time in seconds (date +%s). Nothing written before it is asked for or
-  // shown. The relay itself cannot be emptied from here; it drops messages by itself after about 12 hours.
-  const WIPED = 1796577190;   // 6 Dec 2026, 17:13 UTC
-  const $ = id => document.getElementById(id);
-  const tab = $('trolltab'), panel = $('trollpanel'), log = $('trolllog'), badge = $('trollnew'), who = $('trollwho'), note = $('trollnote');
-  const join = $('trolljoin'), send = $('trollsend'), nameBox = $('trollname'), textBox = $('trolltext');
-  const NOTE = note.textContent;
-  const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-  const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-  // Control characters and the invisible marks that can flip or hide text are removed, so a message cannot disguise itself.
-  const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁩﻿]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-  let name = clean(get('huat.chat.name'), 20);
-  let me = get('huat.chat.id');
-  if (!/^[0-9a-f]{6}$/.test(me || '')) { me = Array.from(crypto.getRandomValues(new Uint8Array(3)), b => b.toString(16).padStart(2, '0')).join(''); put('huat.chat.id', me); }
-  const seen = new Set();
-  let stream = null, unread = 0, lastSent = 0;
-
-  function say(text) { note.textContent = text || NOTE; note.classList.toggle('warn', !!text); }
-  function row(d) {
-    if (!d || d.event !== 'message' || seen.has(d.id) || d.time < WIPED) return;
-    seen.add(d.id);
-    let body;
-    try { body = JSON.parse(d.message); } catch (e) { return; }
-    if (!body || typeof body !== 'object') return;
-    const n = clean(body.n, 20), m = clean(body.m, 300), k = /^[0-9a-f]{6}$/.test(body.k) ? body.k : '';
-    if (!n || !m) return;
-    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-    const line = document.createElement('div'), time = document.createElement('time'), by = document.createElement('b'), tag = document.createElement('i'), text = document.createElement('span');
-    line.className = 'troll-row' + (k && k === me ? ' mine' : '');
-    time.textContent = new Date(d.time * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    by.textContent = n;
-    // The three characters after a name belong to the browser that wrote it, so two people using one name can be told apart.
-    by.style.color = 'hsl(' + (parseInt(k || '0', 16) % 360) + ' 65% 68%)';
-    tag.textContent = k ? '#' + k.slice(0, 3) : '';
-    text.textContent = m;
-    line.append(time, by, tag, text);
-    log.appendChild(line);
-    while (log.children.length > 300) log.firstChild.remove();
-    if (atEnd || (k && k === me)) log.scrollTop = log.scrollHeight;
-    if (panel.hidden && Date.now() / 1000 - d.time < 20) { unread++; badge.textContent = unread > 99 ? '99+' : unread; badge.hidden = false; }
-  }
-  function connect() {
-    if (stream) return;
-    // the last 12 hours first (or less, back to the last wipe), then new messages as they are written
-    stream = new EventSource(RELAY + '/sse?since=' + Math.max(WIPED, Math.floor(Date.now() / 1000) - 43200));
-    stream.onmessage = e => { try { row(JSON.parse(e.data)); } catch (err) {} };
-    stream.onopen = () => { who.classList.add('on'); };
-    stream.onerror = () => { who.classList.remove('on'); };   // the browser reconnects by itself; repeats are skipped by id
-  }
-  function showName() {
-    who.textContent = name ? name + ' #' + me.slice(0, 3) : 'not joined';
-    who.title = name ? 'Click to change your username' : '';
-    join.hidden = !!name; send.hidden = !name;
-  }
-  function open(yes) {
-    panel.hidden = !yes;
-    tab.setAttribute('aria-expanded', yes);
-    put('huat.chat.open', yes ? '1' : '');
-    if (!yes) return;
-    unread = 0; badge.hidden = true;
-    connect();
-    log.scrollTop = log.scrollHeight;
-    (name ? textBox : nameBox).focus({ preventScroll: true });
-  }
-  tab.addEventListener('click', () => open(panel.hidden));
-  $('trollclose').addEventListener('click', () => open(false));
-  who.addEventListener('click', () => { if (name) { nameBox.value = name; name = ''; showName(); nameBox.focus(); } });
-  join.addEventListener('submit', e => {
-    e.preventDefault();
-    const n = clean(nameBox.value, 20);
-    if (!n) return;
-    name = n; put('huat.chat.name', n); showName(); say(''); textBox.focus();
-  });
-  send.addEventListener('submit', async e => {
-    e.preventDefault();
-    const m = clean(textBox.value, 280);
-    if (!m || !name) return;
-    if (Date.now() - lastSent < 1500) return say('One message every couple of seconds, please.');
-    lastSent = Date.now();
-    textBox.value = '';
-    try {
-      const r = await fetch(RELAY, { method: 'POST', body: JSON.stringify({ n: name, m, k: me }) });
-      if (r.status === 429) { textBox.value = m; return say('The chat service is limiting how fast you can post. Wait a minute and try again.'); }
-      if (!r.ok) throw new Error(r.status);
-      say('');
-    } catch (err) { textBox.value = m; say('That message could not be sent. Check your connection and try again.'); }
-  });
-  showName();
-  // Someone who has used the chat before stays connected, so the tab can show how many new messages came in.
-  if (get('huat.chat.open')) open(true); else if (name) connect();
-})();
 
 // Live headlines: recent posts of a few accounts, read from Bluesky's public address by the visitor's browser and
 // mixed into one list, newest first. No key or sign-in is needed. (X's own embedded timelines were tried first and
@@ -524,7 +386,7 @@
 // Edit layout: move, resize and hide tiles. The layout is kept in this browser (localStorage) and sent nowhere.
 // Tiles are reordered with the CSS "order" property, never moved in the page, so the live panels do not reload.
 (function () {
-  const KEY = 'huat.layout.2', GAP = 10, COLS = 48, MINW = 6, MINH = 120, MAXH = 1600;   // widths are in 48ths of the row
+  const KEY = 'huat.beta.layout.2', GAP = 4, COLS = 48, MINW = 6, MINH = 120, MAXH = 1600;   // widths are in 48ths of the row
   const dash = document.querySelector('.dash'), bar = document.getElementById('editbar'), hiddenList = document.getElementById('hiddenlist');
   const boxes = [...dash.querySelectorAll('.box')], ids = boxes.map(b => b.dataset.id), byId = {}, base = {};
   boxes.forEach(b => { byId[b.dataset.id] = b; base[b.dataset.id] = +b.style.getPropertyValue('--w') || 16; });
@@ -538,7 +400,7 @@
     try {
       s = JSON.parse(localStorage.getItem(KEY));
       if (!s) {   // a layout saved before the grid became finer measured widths in 12ths of the row
-        s = JSON.parse(localStorage.getItem('huat.layout.1')) || {};
+        s = JSON.parse(localStorage.getItem('huat.beta.layout.1')) || {};
         if (s.w && typeof s.w === 'object') for (const id in s.w) s.w[id] *= 4;
       }
     } catch (e) { s = {}; }
@@ -566,15 +428,29 @@
   }
   const change = () => { apply(); save(); };
 
+  // On a wide screen a width change moves the edge between a tile and its neighbour, so the row stays full and no tile drops a row.
+  const Rows = window.HuatRows, rowIds = id => Rows.rowOf(byId[id], boxes).map(b => b.dataset.id);
+  const widths = list => { const w = {}; for (const x of list) w[x] = width(x); return w; };
+  function setWidth(id, want, row, w) {
+    row = row || rowIds(id);
+    Object.assign(state.w, Rows.resize(row, w || widths(row), id, want, MINW, COLS));
+  }
   function step(id, by) {   // move one place earlier or later among the tiles that are showing
     const shown = state.order.filter(x => !state.hidden.includes(x)), at = shown.indexOf(id), other = shown[at + by];
     if (!other) return;
+    if (mode() === 'big') {   // past the end of its row a tile joins the next row, which makes room
+      const row = rowIds(id), next = rowIds(other);
+      if (!row.includes(other)) {
+        const joined = Rows.fit(by < 0 ? [...next, id] : [id, ...next], widths([...next, id]), MINW, COLS);
+        if (joined) { const left = row.filter(x => x !== id); Object.assign(state.w, Rows.fit(left, widths(left), MINW, COLS) || {}, joined); return; }
+      }
+    }
     const a = state.order.indexOf(id), b = state.order.indexOf(other);
     state.order[a] = other; state.order[b] = id;
   }
   function widen(id, by) {
     const w = width(id);
-    if (mode() === 'big') state.w[id] = clamp(w + 2 * Math.sign(by), MINW, COLS);
+    if (mode() === 'big') { setWidth(id, w + 2 * Math.sign(by)); if (by > 0 && width(id) === w) setWidth(id, COLS); }   // at its widest beside the others, one more gives it a row of its own
     else if (by > 0 && w < 36) state.w[id] = COLS;                     // on a laptop a tile is half a row or a whole row
     else if (by < 0 && w >= 36) state.w[id] = Math.min(base[id], 24);
   }
@@ -635,13 +511,14 @@
     let from = null;
     grip.addEventListener('pointerdown', e => {
       e.preventDefault(); grip.setPointerCapture(e.pointerId);
-      from = { x: e.pageX, y: e.pageY, w: width(id), h: b.getBoundingClientRect().height, row: dash.getBoundingClientRect().width };
+      const row = rowIds(id);
+      from = { x: e.pageX, y: e.pageY, w: width(id), h: b.getBoundingClientRect().height, row: dash.getBoundingClientRect().width, ids: row, ws: widths(row) };
       b.classList.add('moving');
     });
     grip.addEventListener('pointermove', e => {
       if (!from) return;
       const dx = e.pageX - from.x, m = mode();
-      if (m === 'big') state.w[id] = clamp(from.w + Math.round(dx / ((from.row + GAP) / COLS)), MINW, COLS);
+      if (m === 'big') setWidth(id, from.w + Math.round(dx / ((from.row + GAP) / COLS)), from.ids, from.ws);
       else if (m === 'mid' && Math.abs(dx) > from.row / 5) widen(id, dx);
       state.h[id] = clamp(Math.round((from.h + e.pageY - from.y) / 10) * 10, MINH, MAXH);
       apply();
@@ -663,7 +540,7 @@
   edit.addEventListener('click', () => editing(!document.body.classList.contains('editing')));
   document.getElementById('donelayout').addEventListener('click', () => editing(false));
   document.getElementById('resetlayout').addEventListener('click', () => {
-    try { localStorage.removeItem(KEY); localStorage.removeItem('huat.layout.1'); } catch (e) {}
+    try { localStorage.removeItem(KEY); localStorage.removeItem('huat.beta.layout.1'); } catch (e) {}
     state = load(); apply();
   });
   hiddenList.addEventListener('click', e => {
@@ -676,106 +553,6 @@
 </script>
 
 <script>
-// Price tape: drag it sideways to look back at what has scrolled past; it carries on by itself when let go.
-// Each price on the tape is moved by its own animation. Dragging pauses them and winds them all back or forward by
-// the distance dragged; letting go starts them again.
-(function () {
-  var tape = document.getElementById('tape'), drag = null, moved = false;
-  if (!tape) return;
-  function movers() {
-    var area = window.tapeParts && window.tapeParts.get(tape);
-    if (!area || !area.getAnimations) return [];
-    return area.getAnimations().filter(function (a) {
-      var el = a.effect && a.effect.target;
-      return el && el.classList && el.classList.contains('ticker-item');
-    });
-  }
-  tape.addEventListener('pointerdown', function (e) {
-    if (e.button) return;
-    var list = movers();
-    if (!list.length) return;
-    // how far one full lap is, and how long it takes: that gives the time to wind per pixel dragged
-    var ends = list[0].effect.getKeyframes().map(function (k) { return parseFloat((/translateX\((-?[\d.]+)px\)/.exec(k.transform || '') || [])[1]); });
-    var lap = list[0].effect.getTiming().duration, far = ends[ends.length - 1] - ends[0];
-    if (!(lap > 0) || !far) return;
-    drag = { x: e.clientX, list: list, lap: lap, perPx: lap / far,
-             from: list.map(function (a) { return a.currentTime || 0; }) };
-    moved = false;
-  });
-  window.addEventListener('pointermove', function (e) {
-    if (!drag) return;
-    var dx = e.clientX - drag.x;
-    if (!moved && Math.abs(dx) < 4) return;   // a click, not a drag
-    moved = true;
-    tape.classList.add('dragging');
-    drag.list.forEach(function (a, i) {
-      var t = drag.from[i] + dx * drag.perPx;
-      // Never below zero: on letting go the browser would jump such a ticker back to its start and leave the
-      // others where they are, which tears the tape apart. A whole lap further on looks exactly the same.
-      while (t < 0) t += drag.lap;
-      if (a.playState === 'running') a.pause();
-      a.currentTime = t;
-    });
-  });
-  function letGo() {
-    if (!drag) return;
-    if (moved) drag.list.forEach(function (a) { a.play(); });
-    tape.classList.remove('dragging');
-    drag = null;
-  }
-  window.addEventListener('pointerup', letGo);
-  window.addEventListener('pointercancel', letGo);
-  // a drag that ends on a price must not count as a click on its link
-  tape.addEventListener('click', function (e) { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
-  tape.addEventListener('dragstart', function (e) { e.preventDefault(); }, true);
-
-  // Even spacing. The tape gives every price a slot of the same width, sized for the longest text it could ever
-  // hold, with the text at the slot's left edge; short prices then leave a wide gap. This centres each price in its
-  // slot and narrows the slots to fit the longest price actually showing. (The slots must stay equal in width, that
-  // is how the tape works out its movement, so the gaps come out close to even rather than identical.)
-  var MARGIN = 30, slotNow = 0, slotMax = 0, seen = 0;   // MARGIN: room around the longest price (the slot's own 16 px of padding plus some air)
-  function tidy() {
-    var parts = window.tapeParts, area = parts && parts.get(tape);
-    var belt = area && area.querySelector('tv-infinite-ticker'), items = area ? area.querySelectorAll('.ticker-item') : [];
-    if (!belt || !items.length || drag) return false;
-    var widest = 0, narrowest = Infinity, ready = 0;
-    items.forEach(function (item) {
-      var piece = item.querySelector('tv-ticker-chart-item'), inside = piece && parts.get(piece), row = inside && inside.querySelector('#info');
-      if (!row || !row.children.length) return;
-      if (!inside.querySelector('style[data-huat]')) {
-        var s = document.createElement('style');
-        s.setAttribute('data-huat', '');
-        s.textContent = '#info { justify-content: center; }';
-        inside.appendChild(s);
-      }
-      var left = Infinity, right = -Infinity;
-      for (var i = 0; i < row.children.length; i++) {
-        var b = row.children[i].getBoundingClientRect();
-        if (b.width) { left = Math.min(left, b.left); right = Math.max(right, b.right); }
-      }
-      // counted only once the whole text is there: the percent change arrives a moment after the price
-      var price = row.querySelector('tv-price-with-change'), shown = price && parts.get(price);
-      if (shown && shown.textContent.indexOf('%') > -1 && right - left > 60) {
-        widest = Math.max(widest, right - left); narrowest = Math.min(narrowest, right - left); ready++;
-      }
-    });
-    if (ready < items.length) return false;   // some prices have not arrived yet
-    if (widest - narrowest < 1) return false;   // all the same width: still the grey placeholders shown while loading
-    if (Math.abs(widest - seen) > 1) { seen = widest; return false; }   // still settling: act only on two readings that agree
-    if (!slotMax) slotMax = parseInt(belt.getAttribute('dimension'), 10) || 320;   // the tape's own slot width: never go wider
-    var slot = Math.max(180, Math.min(slotMax, Math.ceil(widest) + MARGIN));
-    if (belt.getAttribute('dimension') !== String(slotNow) || Math.abs(slot - slotNow) > 6) {   // first time, the tape reset it, or the prices grew or shrank
-      if (Math.abs(slot - slotNow) > 6) slotNow = slot;
-      belt.setAttribute('dimension', slotNow);
-      belt.style.setProperty('--td', slotNow + 'px');
-    }
-    return true;
-  }
-  // often while the page loads (prices and fonts arrive in steps), then now and then in case a price gains a digit
-  var tries = 0, early = setInterval(function () { tidy(); if (++tries > 120) clearInterval(early); }, 500);
-  setInterval(tidy, 10000);
-})();
-
 // "Since bottom" in the Crypto tile: the page is rebuilt often, but counting from the visitor's own clock keeps the
 // number of days right in a tab that has been left open.
 (function () {

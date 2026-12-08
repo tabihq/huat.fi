@@ -12,6 +12,9 @@ Only data that may be republished is used:
     New York) for a rougher estimate of the next decision; meeting dates from the Federal Reserve Board
 The home-page market panels, charts, stock screener and economic calendar are TradingView's own embeddable
 widgets (they load their data themselves, so no prices are stored or republished by this site).
+The paper-trading pages read prices in the visitor's browser straight from Kraken's public market data; nothing of
+Kraken's is stored here. Company figures come from SEC EDGAR (refresh_research.py).
+The pages are built twice: the main site from src/ and the beta copy from src-beta/ (see promote.py).
 Nothing in this folder contains personal details; keep it that way, because the whole folder is public once published.
 """
 import argparse
@@ -33,8 +36,9 @@ import requests
 
 HERE = Path(__file__).resolve().parent
 SRC, OUT = HERE / "src", HERE / "site"
-# A second copy of the pages, for trying out a different look without touching the main site. It is built with the
-# same data and published under /beta. Delete the folder and the beta pages are gone at the next build.
+# A second copy of the pages, where new designs and features are tried without touching the main site. It is built
+# with the same data and published under /beta; promote.py copies it over src/ when a design is ready. Delete the
+# folder and the beta pages are gone at the next build.
 BETA_SRC, BETA_PATH = HERE / "src-beta", "beta"
 UA = {"User-Agent": "finance-dashboard-static-build/1.0 (python-requests)"}
 SITE_NAME = "huat.fi"
@@ -44,18 +48,16 @@ SITE_URL = "https://huat.fi"   # used for the "canonical" address search engines
 
 PAGES = [  # (file, nav label, page title)
     ("index.html", "Home", "Free market dashboard"),
+    # the paper-trading desk: company figures, a practice order ticket, the practice portfolio
+    ("research.html", "Research", "Equity research"),
+    ("trade.html", "Trade", "Paper trading"),
+    ("portfolio.html", "Portfolio", "Paper portfolio"),
     ("chart.html", "Price chart", "Price chart"),
     ("screener.html", "Screener", "Stock screens"),
     ("calendar.html", "Calendar", "Economic calendar"),
     ("curve.html", "Yield curve", "US Treasury yield curve"),
     ("bond.html", "Bond calc", "Bond calculator"),
     ("fx.html", "Currencies", "Currency board"),
-]
-# Pages only the beta copy has: the paper-trading desk (company figures, a practice order ticket, the practice portfolio).
-BETA_PAGES = [
-    ("research.html", "Research", "Equity research"),
-    ("trade.html", "Trade", "Paper trading"),
-    ("portfolio.html", "Portfolio", "Paper portfolio"),
 ]
 
 # ---------------------------------------------------------------- yield curve (US Treasury)
@@ -865,8 +867,8 @@ def main():
         shutil.rmtree(OUT)
     # the main pages, then the beta copy if there is one: (where the pages come from, where they go, address, tab name, its pages)
     sets = [(SRC, OUT, SITE_URL, TAB_NAME, PAGES)]
-    if BETA_SRC.is_dir():   # beta has the paper-trading pages too, placed right after the home page in its row of tabs
-        sets.append((BETA_SRC, OUT / BETA_PATH, f"{SITE_URL}/{BETA_PATH}", f"{TAB_NAME} beta", [PAGES[0], *BETA_PAGES, *PAGES[1:]]))
+    if BETA_SRC.is_dir():
+        sets.append((BETA_SRC, OUT / BETA_PATH, f"{SITE_URL}/{BETA_PATH}", f"{TAB_NAME} beta", PAGES))
     written = 0
     for src, out, url, tab, pages in sets:
         out.mkdir(parents=True, exist_ok=True)
