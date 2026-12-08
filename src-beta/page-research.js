@@ -205,7 +205,7 @@
     var at = {}, lines = [['Gross', 'gp', '--blue'], ['Operating', 'opi', '--accent'], ['Net', 'ni', '--up'], ['Free cash flow', 'fcf', '--dim']].map(function (m) {
       return { name: m[0], color: m[2], points: shown.map(function (p) { var t = Date.parse(p.end); at[t] = mark(p); return { t: t, y: margin(p[m[1]], p.rev) }; }).filter(function (pt) { return num(pt.y); }) };
     }).filter(function (line) { return line.points.length; });
-    chart('line', 'rs-c-mar', { series: lines, height: 240, baseline: 0, yFormat: function (v) { return F.num(v, 0) + '%'; },
+    chart('line', 'rs-c-mar', { series: lines, height: 240, baseline: 0, xTicks: shown.map(function (p) { return { t: Date.parse(p.end), label: mark(p) }; }), yFormat: function (v) { return F.num(v, 0) + '%'; },
       xFormat: function (t) { var best = null; Object.keys(at).forEach(function (k) { if (best === null || Math.abs(k - t) < Math.abs(best - t)) best = k; }); return best === null ? '' : at[best]; },
       empty: 'No margins can be worked out.', label: 'Gross, operating, net and free cash flow margin by period, in percent' });
     var four = shown.slice(-4).filter(function (p) { return num(p.assets); }), bcats = [], parts = { cash: [], recv: [], inv: [], other: [], debt: [], liab: [], equity: [] };

@@ -316,6 +316,8 @@ footer .bar span:last-child { margin-left: auto; }
 
 /* Page shell. One column first; the two wider layouts are at the end of this section. */
 main:has(> .dk-grid) { padding: var(--gap); }
+/* The desk pages do not stretch across a very large monitor: beyond this width the content stays centred. */
+body.wide main:has(> .dk-grid) { max-width: 1680px; }
 .dk-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
 .dk-grid > *, .dk-col > * { grid-column: 1 / -1; min-width: 0; }
 .dk-col { display: contents; }

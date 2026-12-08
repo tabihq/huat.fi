@@ -5,6 +5,8 @@
     python refresh_research.py --offline       rebuild from the downloads already saved under .cache/sec/
     python refresh_research.py --check         only check the files that are there; exit code 1 when one is wrong
     python refresh_research.py --kraken        first ask Kraken which share tokens it offers and add new tickers to the list
+    python refresh_research.py --screener      build research/screener.json: one line for every exchange-listed company,
+                                               from the SEC's two nightly bulk files (over a gigabyte each, kept in .cache/)
 
 It writes src-beta/research/universe.json (this site's own list: ticker, name, class, sector, whether figures exist)
 and one small file per company, src-beta/research/TICKER.json. Nothing of Kraken's is written: only the tickers.
@@ -125,6 +127,28 @@ class Sec:
         if none_mark.is_file():
             none_mark.unlink()
         return body
+
+    def fetch_file(self, url, path, max_age):
+        """A large SEC file, saved as it is. Asked again only when the saved copy is older than max_age seconds."""
+        if path.is_file() and (self.offline or time.time() - path.stat().st_mtime < max_age):
+            return path
+        if self.offline:
+            raise Stop(f"{path.name} is not in the saved downloads. Run once without --offline.")
+        host = re.match(r"https://([^/]+)/", url)
+        if not host or host.group(1) not in SEC_HOSTS:
+            raise Stop("not an SEC address")
+        print(f"Downloading {path.name} from the SEC (over a gigabyte, this takes a while)", flush=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_name(path.name + ".part")
+        self.asked += 1
+        with self.session.get(url, headers={"User-Agent": self.identity}, timeout=120, stream=True, allow_redirects=False) as r:
+            if r.status_code != 200:
+                raise Stop(f"the SEC answered {r.status_code} for {path.name}")
+            with open(part, "wb") as f:
+                for chunk in r.iter_content(1 << 20):
+                    f.write(chunk)
+        os.replace(part, path)
+        return path
 
     def _ask(self, url):
         waits = [20, 60, 300, 660]
@@ -487,17 +511,18 @@ def problems(doc):
     return out
 
 
-def make_company(sym, cik, sec, today):
-    sub = sec.get(f"https://data.sec.gov/submissions/CIK{cik}.json", f"submissions-{cik}")
-    raw = sec.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", f"facts-{cik}")
-    info = json.loads(sub) if sub else {}
+def figures(sym, cik, info, raw, today):
+    """From what the SEC holds on one company to our compact figures. `info` is the company's submissions header
+    (name, sic, sicDescription) and `raw` its company facts, both already read from JSON; it makes no difference
+    whether they came from single downloads or from the SEC's bulk files. Returns (meta, doc); doc is None when
+    there is nothing to show. Nothing is fetched here."""
     name, sic = tidy_name(info.get("name") or sym), str(info.get("sic") or "")
     sector = str(info.get("sicDescription") or "").strip()
     sector = sector if sector != sector.upper() else sector.capitalize()
     meta = {"name": name, "sector": sector[:60], "sic": sic}
     if not raw:
         return meta, None
-    facts = Facts(json.loads(raw))
+    facts = Facts(raw)
     annual, quarterly = build_periods(facts)
     if not annual or all(p["ni"] is None and p["rev"] is None for p in annual):
         return meta, None
@@ -529,8 +554,106 @@ def make_company(sym, cik, sec, today):
     doc = {"sym": sym, "cik": cik, "name": name, "sector": meta["sector"], "sic": sic, "currency": facts.currency, "fyEnd": annual[-1]["end"][5:], "updated": today,
            "source": "SEC EDGAR, XBRL company facts", "forms": forms,
            "filingsUrl": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik}&type=10-K&dateb=&owner=include&count=40",
-           "annual": annual, "quarterly": quarterly, "sharesOut": shares_out(facts, (quarterly or annual)[-1]["end"]), "notes": notes}
+           "annual": annual, "quarterly": quarterly, "sharesOut": shares_out(facts, (quarterly or annual)[-1]["end"]), "publicFloat": public_float(facts), "notes": notes}
     return meta, doc
+
+
+def make_company(sym, cik, sec, today):
+    """The same, for one company fetched by itself."""
+    sub = sec.get(f"https://data.sec.gov/submissions/CIK{cik}.json", f"submissions-{cik}")
+    raw = sec.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", f"facts-{cik}")
+    return figures(sym, cik, json.loads(sub) if sub else {}, json.loads(raw) if raw else None, today)
+
+
+def public_float(facts):
+    """The value of the shares held by the public, as the company states it on the cover of its annual report."""
+    rows = facts.dei.get("EntityPublicFloat", {}).get("units", {}).get("USD", [])
+    rows = [r for r in rows if isinstance(r.get("val"), (int, float)) and r.get("end") and r["val"] > 0]
+    if not rows:
+        return None
+    best = max(rows, key=lambda r: (r["end"], r.get("filed", "")))
+    return {"value": int(best["val"]), "asOf": best["end"]}
+
+
+# One line of the screener: the latest fiscal year in a few figures. Amounts are in millions of the reporting currency.
+ROW = ["sym", "name", "sector", "cur", "fy", "end", "rev", "g1", "g5", "gm", "om", "nm", "ni", "eps", "roe", "fcf", "de", "dps", "dgy", "float", "sh", "cik"]
+
+
+def screener_row(doc):
+    """From one company's figures (as figures() gives them) to its screener line, in the order of ROW."""
+    years = doc["annual"]
+    p, b = years[-1], (years[-2] if len(years) > 1 else {})
+
+    def mil(v):
+        return None if v is None else round(v / 1e6, 1)
+
+    def share(part, whole):
+        return round(100 * part / whole, 1) if part is not None and whole is not None and whole > 0 else None
+
+    rev, before = p["rev"], b.get("rev")
+    g1 = round(100 * (rev / before - 1), 1) if rev is not None and before is not None and before > 0 else None
+    g5 = None
+    if len(years) >= 6 and rev is not None and rev > 0 and years[-6]["rev"] is not None and years[-6]["rev"] > 0:
+        g5 = round(100 * ((rev / years[-6]["rev"]) ** 0.2 - 1), 1)
+    equity = p["equity"] if b.get("equity") is None or p["equity"] is None else (p["equity"] + b["equity"]) / 2
+    roe = round(100 * p["ni"] / equity, 1) if p["ni"] is not None and equity is not None and equity > 0 else None
+    de = round(p["debt"] / p["equity"], 2) if p["debt"] is not None and p["equity"] is not None and p["equity"] > 0 else None
+    dps = round(p["div"] / p["sharesDil"], 2) if p["div"] is not None and p["sharesDil"] else None
+    paid = [y["div"] / y["sharesDil"] if y["div"] is not None and y["sharesDil"] else None for y in years]
+    raised = 0                             # how many years in a row the dividend per share went up, counted back from the latest
+    while raised < len(paid) - 1 and paid[-1 - raised] is not None and paid[-2 - raised] is not None and paid[-1 - raised] > paid[-2 - raised] > 0:
+        raised += 1
+    flt = doc.get("publicFloat")
+    shares = doc["sharesOut"]["value"] if doc.get("sharesOut") else p["sharesDil"]
+    return [doc["sym"], doc["name"], doc["sector"], doc["currency"], p["label"], p["end"], mil(rev), g1, g5, share(p["gp"], rev), share(p["opi"], rev),
+            share(p["ni"], rev), mil(p["ni"]), p["eps"], roe, mil(p["fcf"]), de, dps, raised, mil(flt["value"]) if flt else None, mil(shares), int(doc["cik"])]
+
+
+BULK = {"companyfacts.zip": "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip",
+        "submissions.zip": "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip"}
+LISTED = ("Nasdaq", "NYSE", "CBOE", "TXSE")
+
+
+def build_screener(sec, today, own):
+    """Every exchange-listed company in the SEC's nightly bulk files, one line each, into research/screener.json.
+    The two bulk files are over a gigabyte each: they stay under .cache/ and are never part of the site."""
+    import zipfile
+    paths = {name: sec.fetch_file(url, CACHE / name, 7 * 86400) for name, url in BULK.items()}
+    listing = json.loads(sec.get("https://www.sec.gov/files/company_tickers_exchange.json", "company_tickers_exchange", max_age=7 * 86400))
+    at = {f: i for i, f in enumerate(listing["fields"])}
+    chosen = {}                            # one ticker per company: the one traded on the paper desk, else the first listed
+    for r in listing["data"]:
+        if r[at["exchange"]] not in LISTED:
+            continue
+        cik, sym = int(r[at["cik"]]), str(r[at["ticker"]]).upper().replace("-", ".")
+        if cik not in chosen or (sym in own and chosen[cik] not in own):
+            chosen[cik] = sym
+    rows, skipped, old = [], 0, (date.fromisoformat(today) - timedelta(days=900)).isoformat()
+    with zipfile.ZipFile(paths["companyfacts.zip"]) as zf, zipfile.ZipFile(paths["submissions.zip"]) as zs:
+        have_f, have_s = set(zf.namelist()), set(zs.namelist())
+        for n, (cik, sym) in enumerate(sorted(chosen.items())):
+            name = "CIK%010d.json" % cik
+            if name not in have_f or name not in have_s:
+                continue
+            try:
+                info = json.loads(zs.read(name))
+                if str(info.get("sic")) in ("6221", "6726"):
+                    continue               # funds and commodity pools are not companies
+                meta, doc = figures(sym, "%010d" % cik, info, json.loads(zf.read(name)), today)
+            except (ValueError, KeyError, TypeError, ArithmeticError):
+                skipped += 1
+                continue
+            if not doc or doc["annual"][-1]["end"] < old or problems(doc):
+                skipped += bool(doc)
+                continue
+            rows.append(screener_row(doc))
+            if n % 500 == 0:
+                print(f"  {n} of {len(chosen)} companies read", flush=True)
+    rows.sort(key=lambda r: (r[ROW.index("cur")] != "USD", -(r[ROW.index("rev")] or 0)))   # dollar reporters first: amounts in other currencies do not compare
+    snapshot = datetime.fromtimestamp(paths["companyfacts.zip"].stat().st_mtime, timezone.utc).date().isoformat()
+    out = {"updated": today, "snapshot": snapshot, "source": "SEC EDGAR, XBRL company facts (nightly bulk file)", "cols": ROW, "rows": rows}
+    write_atomic(OUT / "screener.json", json.dumps(out, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    print(f"Screener: {len(rows)} companies written, {skipped} left out (old, empty or doubtful figures).")
 
 
 def file_name(sym):
@@ -580,6 +703,7 @@ def main():
     ap.add_argument("--offline", action="store_true", help="use only the downloads already saved")
     ap.add_argument("--check", action="store_true", help="only check the files that are there")
     ap.add_argument("--kraken", action="store_true", help="ask Kraken which share tokens it offers and add new tickers")
+    ap.add_argument("--screener", action="store_true", help="build the screener's list of all listed companies from the SEC's bulk files")
     ap.add_argument("--identity-file", help="a file with the contact line the SEC asks for")
     args = ap.parse_args()
     if args.check:
@@ -600,6 +724,9 @@ def main():
     tickers = json.loads(sec.get("https://www.sec.gov/files/company_tickers.json", "company_tickers", max_age=7 * 86400))
     by_ticker = {str(v["ticker"]).upper(): v for v in tickers.values()}
     today = datetime.now(timezone.utc).date().isoformat()
+    if args.screener:
+        build_screener(sec, today, set(rows))
+        return 0
     written, without, trouble = 0, [], []
     for sym in [s.upper() for s in args.only] or sorted(rows):
         if sym not in rows:

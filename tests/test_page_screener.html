@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Screener page</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>Screener page</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script src="pages.js"></script>
+<script>
+// The real page in a frame, with simulated prices and the real list of companies.
+window.TEST_LIMIT = 40000;
+var w, d, wait = Pages.wait, DASH = '—';
+function $(id) { return d.getElementById(id); }
+function txt(id) { return $(id).textContent.trim(); }
+function rows() { return Array.prototype.slice.call(d.querySelectorAll('#sc-table tr[data-sym]')); }
+function col(tr, n) { return tr.children[n].textContent.trim(); }
+function pick(id, value) { $(id).value = value; $(id).dispatchEvent(new Event('input', { bubbles: true })); }
+function sortBy(key) { d.querySelector('[data-sort="' + key + '"]').click(); }
+function number(text) { return parseFloat(text.replace(/[,%+]/g, '')); }
+
+test('the list, prices for tradable names only, sorting and pages', async function (t) {
+  w = await Pages.open('/_dev/screener?mock=1'); d = w.document;
+  for (var k = 0; k < 100 && !rows().length; k++) await wait(100);
+  await wait(1500);
+  var list = await (await fetch('/_src/research/screener.json')).json();
+  var m = /^([\d,]+) companies listed, (\d+) tradable on the paper desk$/.exec(txt('sc-count'));
+  t.ok(m && number(m[1]) === list.rows.length && number(m[1]) > 2000 && number(m[2]) > 50, 'the count line: ' + txt('sc-count'));
+  t.eq([rows().length, txt('sc-showing'), $('sc-tv').hidden, d.querySelector('#sc-tv script[src]')], [50, 'Showing 1 to 50 of ' + m[1], true, null], 'fifty rows, and TradingView is not loaded');
+  t.ok(rows().every(function (tr) { return tr.className === 'sc-traded'; }), 'tradable names come first');
+  t.ok(rows().every(function (tr) { return col(tr, 2) !== DASH; }), 'and each has a price');
+  t.ok(/SEC EDGAR/.test(txt('sc-source')) && /Kraken token prices/.test(txt('sc-source')) && /\d{4}/.test(txt('sc-source')), 'the sources and the date of the SEC file are named');
+  $('sc-first').click(); await wait(50);
+  var mixed = rows();
+  t.ok(mixed.some(function (tr) { return tr.className !== 'sc-traded'; }), 'without that box the list is by revenue alone');
+  t.ok(mixed.every(function (tr) { var traded = tr.className === 'sc-traded'; return traded === (col(tr, 2) !== DASH) && (traded || (col(tr, 3) === DASH && col(tr, 4) === DASH)); }), 'a company that is not tradable shows a dash for price, market value and P/E');
+  var at = list.cols.indexOf('rev'), cur = list.cols.indexOf('cur'), top = list.rows.filter(function (r) { return r[cur] === 'USD'; }).sort(function (a, b) { return (b[at] || 0) - (a[at] || 0); })[0];
+  t.eq(mixed[0].dataset.sym, top[0], 'the largest revenue in US dollars is first');
+  sortBy('roe'); await wait(50);
+  var roes = rows().map(function (tr) { return number(col(tr, 13)); });
+  t.ok(roes.every(function (v, i) { return i === 0 || v <= roes[i - 1]; }) && d.querySelector('th[aria-sort]').getAttribute('aria-sort') === 'descending', 'sorted by return on equity, highest first');
+  sortBy('roe'); await wait(50);
+  roes = rows().map(function (tr) { return number(col(tr, 13)); });
+  t.ok(roes.every(function (v, i) { return i === 0 || v >= roes[i - 1]; }), 'and lowest first on a second click');
+  $('sc-next').click(); await wait(50);
+  t.ok(/^Showing 51 to 100 of/.test(txt('sc-showing')) && !$('sc-prev').disabled, 'the next page');
+});
+
+test('filters, links and the TradingView tab', async function (t) {
+  $('sc-reset').click(); await wait(50);
+  var all = txt('sc-showing');
+  pick('sc-roe', '2'); pick('sc-de', '1');
+  t.ok(rows().length > 0 && rows().every(function (tr) { return number(col(tr, 13)) >= 25 && number(col(tr, 15)) <= 1; }) && txt('sc-showing') !== all, 'filters narrow the list');
+  pick('sc-q', 'zzzzzz');
+  t.ok(rows().length === 0 && /No company passes these filters/.test(txt('sc-table')), 'nothing left is said in words');
+  $('sc-reset').click(); await wait(50);
+  t.eq(txt('sc-showing'), all, 'reset brings everything back');
+  pick('sc-q', 'nvda');
+  var tr = rows()[0], links = Array.prototype.map.call(tr.querySelectorAll('a'), function (a) { return a.getAttribute('href'); });
+  t.eq([tr.dataset.sym, links], ['NVDA', ['research?s=NVDA&mock=1', 'trade?s=NVDA&mock=1', 'research?s=NVDA&mock=1']], 'a tradable name links to Research and Trade');
+  pick('sc-q', ''); $('sc-first').click(); pick('sc-rev', '3'); await wait(50);
+  var plain = rows().filter(function (r) { return r.className !== 'sc-traded'; })[0], a = plain.querySelector('.sc-links a');
+  t.ok(/^https:\/\/www\.sec\.gov\/cgi-bin\/browse-edgar\?action=getcompany&CIK=\d{10}&/.test(a.getAttribute('href')) && a.target === '_blank' && plain.querySelectorAll('a').length === 1, 'any other company links to its SEC filings only');
+  $('sc-reset').click(); await wait(50);
+  pick('sc-float', '0');
+  var big = number(txt('sc-showing').split(' of ')[1]);
+  t.ok(big > 3 && big < 400 && rows().some(function (r) { return r.className !== 'sc-traded'; }), 'the size filter uses the public float and works for every company: ' + big + ' over $200 billion');
+  $('sc-reset').click(); pick('sc-pe', '0'); await wait(50);
+  t.ok(rows().length > 0 && rows().every(function (r) { return r.className === 'sc-traded' && number(col(r, 4)) <= 15; }), 'the P/E filter keeps tradable names only');
+  $('sc-reset').click(); await wait(50);
+  Pages.press(w, '#sc-presets', 'Quality'); await wait(50);
+  t.ok(rows().length > 0 && rows().every(function (r) { return number(col(r, 13)) >= 15 && number(col(r, 15)) <= 1 && number(col(r, 7)) >= 8 && number(col(r, 10)) >= 10; }) && /^Quality compounders: /.test(txt('sc-preset-note')), 'the quality preset, with its rule in words');
+  Pages.press(w, '#sc-presets', 'Dividend'); await wait(50);
+  t.ok(rows().length > 0 && /three years in a row/.test(txt('sc-preset-note')), 'the dividend preset');
+  Pages.press(w, '#sc-presets', 'Deep value'); await wait(50);
+  t.ok(rows().every(function (r) { return r.className === 'sc-traded'; }) && /only the names tradable/.test(txt('sc-preset-note')), 'deep value lists tradable names only and says so');
+  $('sc-reset').click(); await wait(50);
+  t.eq([txt('sc-showing'), txt('sc-preset-note')], [all, ''], 'reset clears a preset');
+  pick('sc-sector', $('sc-sector').options[1].value);
+  t.ok(rows().every(function (r) { return r.querySelector('.sc-name span').textContent === $('sc-sector').value; }), 'the sector filter');
+  Pages.press(w, '#sc-tabs', 'TradingView'); await wait(100);
+  t.eq([$('sc-list').hidden, $('sc-tv').hidden], [true, false], 'the second tab shows TradingView\'s table');
+  t.ok(d.querySelector('#sc-tv a[href="https://www.tradingview.com/screener/"]') && d.querySelector('#tv .tradingview-widget-container__widget, #tv iframe'), 'with its attribution, loaded only now');
+  Pages.press(w, '#sc-tabs', 'Equities'); await wait(50);
+  t.eq([$('sc-list').hidden, w.location.search], [false, '?mock=1'], 'and back');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
+</script>

@@ -4,7 +4,7 @@
 // container changes width, and returns { update(options), destroy() }. update() takes the same options again (only the
 // ones that changed are needed).
 //
-//   HuatCharts.line(el, { series: [{ name, color, points: [{ t, y }], area, dashed }], yFormat, xFormat, height, baseline, empty, label })
+//   HuatCharts.line(el, { series: [{ name, color, points: [{ t, y }], area, dashed }], yFormat, xFormat, xTicks: [{ t, label }], height, baseline, empty, label })
 //       time on the x axis; moving the pointer over it shows a crosshair and the values. baseline draws a level line.
 //   HuatCharts.candles(el, { candles: [{ t, o, h, l, c, v }], overlays: [{ name, color, points: [{ t, y }] }],
 //                            lines: [{ y, label, color, dashed }], volume: true, priceDp: 2, height, empty, label })
@@ -190,7 +190,14 @@
       var box = wrap(), read = readout(), s = frame(w, h, label);
       grid(s, m, w, ticks(r.lo, r.hi, Math.max(2, Math.floor(h / 50))), y, yFmt);
       var n = Math.max(2, Math.floor((w - m.l - m.r) / 110));
-      for (var k = 0; k <= n; k++) {
+      var marks = (Array.isArray(o.xTicks) ? o.xTicks : []).filter(function (q) { return q && fin(q.t) && q.t >= t0 && q.t <= t1; });
+      if (marks.length) {                // the caller's own labels, each under its point; some are skipped when they would touch
+        var every = Math.max(1, Math.ceil(marks.length / Math.max(2, Math.floor((w - m.l - m.r) / 70))));
+        marks.forEach(function (q, k) {
+          if ((marks.length - 1 - k) % every) return;
+          s.appendChild(text(x(q.t), h - 6, String(q.label), q.t === t0 && t1 > t0 ? 'start' : q.t === t1 ? 'end' : 'middle'));
+        });
+      } else for (var k = 0; k <= n; k++) {
         var tt = t0 + span * k / n;
         s.appendChild(text(x(tt), h - 6, xFmt(tt), k === 0 ? 'start' : k === n ? 'end' : 'middle'));
       }
