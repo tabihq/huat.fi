@@ -4,11 +4,12 @@
 // again, take out SLIM below and give .tape in style.css its height back. The tape scrolls by itself and can be
 // dragged sideways. Every price has a slot of the same fixed width, so the tape looks the same on every page.
 //
-// A click on a price stays in this tab and depends on the name, not on the page: a company opens Research, anything
-// else (an index, VIX, gold, a currency, a coin) opens its price chart. That holds on the Chart page too: a company
-// clicked there opens Research, so a visitor who lands on Chart is not kept there. One page keeps clicks to itself:
-// on Trade a name the paper desk trades is loaded in Trade. The component tells the page which name was clicked
-// with its own "tv-link-open" event, which TradingView documents for this purpose; nothing lies over the tape.
+// A click on a price stays in this tab. Two pages keep a click to themselves: the Chart page charts every name
+// that is clicked on it, a company too (its figures then stand beside the Ticker box, and its name there opens
+// Research), and on Trade a name the paper desk trades is loaded in Trade. Everywhere else the click depends on
+// the name: a company opens Research, anything else (an index, VIX, gold, a currency, a coin) opens its price
+// chart. The component tells the page which name was clicked with its own "tv-link-open" event, which
+// TradingView documents for this purpose; nothing lies over the tape.
 //
 // This file is loaded right after the page header, before TradingView's script, because it has to note down where
 // the component keeps its inner parts while they are being made (see "inner parts" below).
@@ -34,6 +35,7 @@
     if (!n) return null;
     var to, value;
     if (page === 'trade' && traded && traded(n.company ? n.ticker : n.coin)) { to = 'trade'; value = n.company ? n.ticker : n.coin; }
+    else if (page === 'chart') { to = 'chart'; value = n.sym; }       // the Chart page can chart any name, so it keeps the click
     else if (n.company) { to = 'research'; value = n.ticker; }
     else { to = 'chart'; value = n.sym; }
     return { page: to, value: value, here: to === page, from: to === 'chart' && page === 'research' ? 'research' : '' };
