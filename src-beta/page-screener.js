@@ -34,6 +34,8 @@
     ['de', 'Debt/eq', 'Debt divided by shareholders\' equity', 'ratio'],
     ['end', 'Year', 'The fiscal year the figures are for', 'text']
   ];
+  var LATER = { g5: 3, gm: 3, fcf: 3, end: 3, om: 2, eps: 2, de: 2, ni: 2 };   // columns that give way first when the table is narrower than its figures: 3 goes before 2
+  function give(c) { return LATER[c[0]] ? ' sc-p' + LATER[c[0]] : ''; }
   var FILTERS = [   // select id, row key, choices [lowest or null, highest or null, words]
     ['sc-float', 'float', [[200000, null, 'Over $200 billion'], [10000, null, 'Over $10 billion'], [2000, 10000, '$2 billion to $10 billion'], [null, 2000, 'Under $2 billion']]],
     ['sc-pe', 'pe', [[null, 15, 'Under 15'], [15, 35, '15 to 35'], [null, 50, 'Under 50']]],
@@ -126,7 +128,7 @@
     var from = s.page * PAGE, rows = s.shown.slice(from, from + PAGE), watched = U.watchlist.list();
     var head = el('tr', null, COLS.map(function (c, i) {
       var on = s.sort === c[0];
-      return el('th', { class: i < 2 ? 'l' : '', scope: 'col', title: c[2], 'aria-sort': on ? (s.dir > 0 ? 'ascending' : 'descending') : null },
+      return el('th', { class: (i < 2 ? 'l' : '') + give(c), scope: 'col', title: c[2], 'aria-sort': on ? (s.dir > 0 ? 'ascending' : 'descending') : null },
         el('button', { type: 'button', class: 'sc-sort', 'data-sort': c[0] }, c[1] + (on ? (s.dir > 0 ? ' ▲' : ' ▼') : '')));
     }), el('th', { class: 'l dk-stick-r', scope: 'col' }, el('span', { class: 'sr' }, 'Links')));
     var body = rows.map(function (r) {
@@ -134,7 +136,7 @@
         if (c[0] === 'sym') return el('th', { class: 'l', scope: 'row' }, el('button', { type: 'button', class: 'sc-star', 'data-watch': r.sym, 'aria-pressed': watched.indexOf(r.sym) >= 0, 'aria-label': 'Watchlist: ' + r.sym, title: 'Add to or take off your watchlist' }, watched.indexOf(r.sym) >= 0 ? '\u2605' : '\u2606'), r.file ? el('a', { class: 'dk-link', href: researchUrl(r) }, r.sym) : r.sym, r.traded ? el('span', { class: 'tag dk-quiet sc-tag', title: 'Can be traded with play money on the Trade page' }, 'Desk') : null);
         if (c[0] === 'name') return el('td', { class: 'l sc-name' }, el('b', null, r.name), el('span', null, r.sector));
         var v = value(r, c[0]), text = cell(r, c);
-        return el('td', { class: c[3] === 'growth' ? U.tone(v) : '', title: text === F.dash && i < 5 && !r.traded ? 'A price exists only for names tradable on the paper desk.' : null }, text);
+        return el('td', { class: (c[3] === 'growth' ? U.tone(v) : '') + give(c), title: text === F.dash && i < 5 && !r.traded ? 'A price exists only for names tradable on the paper desk.' : null }, text);
       }), el('td', { class: 'l sc-links dk-stick-r' },
         r.file ? el('a', { class: 'dk-link', href: researchUrl(r) }, 'Research →') : el('a', { class: 'dk-link', href: filingsUrl(r), target: '_blank', rel: 'noopener nofollow', title: 'This site has no figures page for this company yet: its filings at the SEC' }, 'Filings ↗'),
         el('a', { class: 'sc-act', href: 'chart?t=' + encodeURIComponent(r.sym), title: 'Price chart of ' + r.sym }, 'Chart'),

@@ -105,6 +105,11 @@
 #sc-preset-row[hidden] { display: none; }
 #sc-list { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: var(--gap); align-items: start; }
 #sc-list[hidden] { display: none; }
+/* The list has more columns than the other desk pages, so this page may grow wider; when the table still does not fit, the less important columns give way and the links stay pinned on the right. */
+body.wide main:has(> #sc-list) { max-width: 1880px; }
+#sc-list > section { container-type: inline-size; }
+@container (max-width: 1595px) { #sc-table .sc-p3 { display: none; } }
+@container (max-width: 1290px) { #sc-table .sc-p2 { display: none; } }
 #sc-list > * { grid-column: auto; }
 .sc-pages > span { cursor: auto; }
 @media (max-width: 900px) { #sc-list { grid-template-columns: minmax(0, 1fr); } }
