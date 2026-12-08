@@ -14,13 +14,13 @@ var w, d, wait = Pages.wait;
 test('where a clicked name goes', async function (t) {
   w = await Pages.open('/_dev/bond?mock=1'); d = w.document;
   var T = w.HuatTape;
-  t.eq([T.pageName('/beta/research'), T.pageName('/beta/trade.html'), T.pageName('/beta/'), T.target('research'), T.target('trade'), T.target('bonds'), T.target('')], ['research', 'trade', 'beta', 'research', 'trade', 'chart', 'chart'], 'each page gives its own address, the others give the Chart page');
+  t.eq([T.pageName('/beta/research'), T.pageName('/beta/trade.html'), T.pageName('/beta/'), T.target('research'), T.target('screener'), T.target('portfolio'), T.target('trade'), T.target('bond'), T.target('')], ['research', 'trade', 'beta', 'research', 'research', 'research', 'trade', 'chart', 'chart'], 'each page gives its own address, the others give the Chart page');
   t.eq([T.route('chart', 'CAPITALCOM:VIX'), T.route('chart', 'nasdaq:nvda')], [{ query: '?t=CAPITALCOM%3AVIX' }, { query: '?t=NASDAQ%3ANVDA' }], 'Chart takes the name as it is');
   t.eq([T.route('research', 'NASDAQ:NVDA'), T.route('trade', 'NASDAQ:NVDA'), T.route('trade', 'COINBASE:BTCUSD')], [{ query: '?s=NVDA' }, { query: '?s=NVDA' }, { query: '?s=BTC' }], 'Research and Trade take the ticker');
   t.eq([T.route('research', 'CAPITALCOM:VIX'), T.route('research', 'COINBASE:BTCUSD'), T.route('trade', 'OANDA:XAUUSD')], [{ go: 'chart?t=CAPITALCOM%3AVIX&from=research' }, { go: 'chart?t=COINBASE%3ABTCUSD&from=research' }, { go: 'chart?t=OANDA%3AXAUUSD&from=trade' }], 'a name the page has nothing for goes on to the Chart page');
   t.eq([T.route('research', '<script>'), T.route('trade', ''), T.route('chart', 'A:B:C')], [null, null, null], 'anything that is not a symbol is ignored');
   var box = d.querySelector('.tape-f'), cfg = { symbols: { length: Number(box.getAttribute('data-names')) }, largeChartUrl: box.getAttribute('data-opens') };
-  t.ok(box.parentNode.tagName === 'MAIN' && cfg.symbols.length === 23 && /\/chart$/.test(cfg.largeChartUrl), 'the tape is on a page that is not Chart, Research or Trade, and opens the Chart page: ' + cfg.largeChartUrl);
+  t.ok(box.parentNode.tagName === 'BODY' && box.previousElementSibling.tagName === 'HEADER' && cfg.symbols.length === 23 && /\/chart$/.test(cfg.largeChartUrl), 'the tape is on a page that is not Chart, Research or Trade, and opens the Chart page: ' + cfg.largeChartUrl);
 });
 test('the pages read the clicked name', async function (t) {
   w = await Pages.open('/_dev/research?mock=1&tvwidgetsymbol=NASDAQ%3AAAPL'); d = w.document;

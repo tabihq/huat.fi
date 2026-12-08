@@ -1,6 +1,6 @@
 // The price tape under the header of every page except Markets, which has its own. It is TradingView's framed
 // ticker tape with its credit line as TradingView draws it. A click on a price opens, in a new browser tab, the page
-// the visitor is on for that name: the Chart page from Chart, Research from Research, Trade from Trade, and the Chart
+// that suits where the visitor is: Research from Research, Screener and Portfolio, Trade from Trade, and the Chart
 // page from every other page. TradingView's link carries the name as ?tvwidgetsymbol=EXCHANGE:TICKER. The first half
 // of this file, which runs before the page's own script, turns that into the page's own address, or passes the visitor
 // on to the Chart page when the page has nothing for that name (an index on Research, for example).
@@ -14,7 +14,7 @@
   ];
   var SHARES = { NASDAQ: 1, NYSE: 1, AMEX: 1 }, COINS = { COINBASE: 1, KRAKEN: 1 };
   function pageName(path) { var m = /([a-z-]+)(?:\.html)?\/?$/.exec(String(path)); return m ? m[1] : ''; }
-  function target(page) { return page === 'research' || page === 'trade' ? page : 'chart'; }
+  function target(page) { return page === 'research' || page === 'screener' || page === 'portfolio' ? 'research' : page === 'trade' ? 'trade' : 'chart'; }
   // What a page does with a name clicked in the tape: { query } to show it itself, or { go } to pass it on to the Chart page.
   function route(page, tv) {
     var m = /^([A-Z0-9_]{1,20}):([A-Z0-9.!_]{1,20})$/.exec(String(tv || '').toUpperCase());
@@ -56,8 +56,7 @@
     box.setAttribute('data-names', String(SYMBOLS.length));
     box.appendChild(inner);
     if (q.get('mock') !== '1') box.appendChild(tag);   // a page on simulated prices (the tests) does not load the live tape
-    var main = document.querySelector('main');
-    if (main) main.insertBefore(box, main.firstChild); else header.parentNode.insertBefore(box, header.nextSibling);
+    header.parentNode.insertBefore(box, header.nextSibling);   // outside main, so it spans the window on every page
     if (note) { var p = document.createElement('p'); p.className = 'note'; p.id = 'tape-note'; p.setAttribute('role', 'status'); p.textContent = note; box.parentNode.insertBefore(p, box.nextSibling); }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
