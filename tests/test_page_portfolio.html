@@ -94,5 +94,42 @@ test('backup, start again, restore, and a tampered backup', async function (t) {
   t.eq(P.account(), before, 'cancelling the question changes nothing');
   t.eq(Pages.errors, [], 'no script errors on the page');
 });
+test('moving the account with a transfer code or a link', async function (t) {
+  var P = w.HuatPaper, T = w.__transfer, before = P.account();
+  var plain = await T.make(true), packed = await T.make(false);
+  t.ok(/^huat1p-[A-Za-z0-9_-]+$/.test(plain) && /^huat1[pz]-[A-Za-z0-9_-]+$/.test(packed), 'a code is letters, digits, - and _ after a short prefix');
+  t.ok(packed.length <= plain.length, 'the compressed code is not longer: ' + packed.length + ' against ' + plain.length);
+  var a1 = await T.read(plain), a2 = await T.read(packed);
+  t.eq([JSON.parse(a1.text).account, JSON.parse(a2.text).account], [before, before], 'both forms unpack to the same account');
+  t.ok(/in cash, \d+ holdings?, \d+ open orders?, made on /.test(a1.about), 'and say what they hold: ' + a1.about);
+  async function refused(code) { try { await T.read(code); return 'read'; } catch (e) { return e.message; } }
+  t.eq(await refused(packed.slice(0, 40)), 'That transfer code is damaged.', 'a code cut short is refused');
+  t.eq(await refused('huat2p-' + plain.slice(7)), 'That code was made by a newer version of this page. Reload this page and try again.', 'a code from a newer version is refused');
+  t.eq(await refused('huat1p-' + new Array(400002).join('A')), 'That code is too long to be a paper account.', 'an oversized code is refused before it is unpacked');
+  if (w.CompressionStream) {
+    var big = new w.Uint8Array(3000000), zs = new w.CompressionStream('deflate-raw'), wr = zs.writable.getWriter();
+    wr.write(big); wr.close();
+    var z = new Uint8Array(await new w.Response(zs.readable).arrayBuffer()), bin = '';
+    for (var i = 0; i < z.length; i++) bin += String.fromCharCode(z[i]);
+    t.eq(await refused('huat1z-' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')), 'That code unpacks into more than a paper account can be.', 'a short code that unpacks into something huge is refused');
+  }
+  $('pf-reset').click(); await answer('Start again');
+  t.ok(P.account().fills.length === 0, 'the account is started again');
+  var fresh = P.account();
+  Pages.type($('pf-paste'), packed);
+  $('pf-restore').click(); await wait(400); await answer('Cancel');
+  t.eq([P.account(), txt('pf-restore-msg')], [fresh, 'Nothing was changed.'], 'saying no leaves the account untouched');
+  $('pf-restore').click(); await wait(400);
+  t.ok(/It holds .* in cash/.test(d.querySelector('dialog[open]').textContent), 'the question says what the code holds');
+  await answer('Replace');
+  t.eq([P.account(), txt('pf-restore-msg')], [before, 'The account was moved to this device.'], 'saying yes moves the account');
+  $('pf-reset').click(); await answer('Start again');
+  w = await Pages.open('/_dev/portfolio?mock=1&link=1#t=' + packed); d = w.document; P = w.HuatPaper;
+  await wait(600);
+  t.eq([w.location.hash, !!d.querySelector('dialog[open]')], ['', true], 'a link asks first, and the code is taken out of the address');
+  await answer('Replace');
+  t.eq(P.account(), before, 'and after a yes the account is the same as on the other device');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
 </script>
 </html>

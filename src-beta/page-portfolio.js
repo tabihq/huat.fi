@@ -209,7 +209,104 @@
 
   // ---------------------------------------------------------------- account: backup, restore, start again
   function say(id, text, kind) { var m = $(id); m.className = 'dk-msg' + (kind ? ' dk-' + kind : ''); m.textContent = text; }
+  // ---- moving the account to another device: a transfer code, or a link that carries the code after "#" ----
+  // The code is the backup text without spaces, compressed where the browser can, written with letters, digits, "-"
+  // and "_". Nothing is stored or sent anywhere: the code is the account, and it is only ever read on the visitor's say.
+  // A code is never applied by itself: what it holds is shown first, and the usual checks of a backup apply after that.
+  var CODE = /^huat(\d{1,3})([pz])-([A-Za-z0-9_-]+)$/, MAX_CODE = 400000, MAX_PLAIN = 2000000, ONE_MESSAGE = 4096;
+  function toB64(bytes) {
+    var bin = '';
+    for (var i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function fromB64(text) {
+    var bin = atob(text.replace(/-/g, '+').replace(/_/g, '/')), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function pipe(bytes, stream, cap) {   // through a compressor or back, never keeping more than cap bytes
+    var w = stream.writable.getWriter(), r = stream.readable.getReader(), parts = [], size = 0;
+    w.write(bytes).catch(function () {}); w.close().catch(function () {});
+    function next() {
+      return r.read().then(function (step) {
+        if (step.done) { var out = new Uint8Array(size), at = 0; parts.forEach(function (x) { out.set(x, at); at += x.length; }); return out; }
+        size += step.value.length;
+        if (size > cap) { r.cancel().catch(function () {}); throw new Error('too large'); }
+        parts.push(step.value);
+        return next();
+      });
+    }
+    return next();
+  }
+  function makeCode(plainOnly) {
+    var bytes = new TextEncoder().encode(JSON.stringify(JSON.parse(P.exportText())));
+    if (plainOnly || typeof CompressionStream !== 'function') return Promise.resolve('huat1p-' + toB64(bytes));
+    return pipe(bytes, new CompressionStream('deflate-raw'), MAX_PLAIN).then(function (z) { return 'huat1z-' + toB64(z); }, function () { return 'huat1p-' + toB64(bytes); });
+  }
+  function isCode(text) { return /^\s*(https?:\/\/\S*#t=)?huat\d{1,3}[pz]-/.test(text); }
+  // The backup text inside a code or link, and a short description of the account it holds.
+  function readCode(text) {
+    function no(why) { return Promise.reject(new Error(why)); }
+    text = String(text).trim();
+    if (text.length > MAX_CODE) return no('That code is too long to be a paper account.');
+    var m = CODE.exec(text.indexOf('#t=') >= 0 ? text.slice(text.indexOf('#t=') + 3) : text);
+    if (!m) return no('That is not a transfer code. It may have been cut short when it was copied.');
+    if (Number(m[1]) !== 1) return no('That code was made by a newer version of this page. Reload this page and try again.');
+    var bytes;
+    try { bytes = fromB64(m[3]); } catch (e) { return no('That transfer code is damaged.'); }
+    var plain;
+    if (m[2] === 'p') plain = Promise.resolve(bytes);
+    else if (typeof DecompressionStream !== 'function') return no('This browser cannot read a compressed code. Use "Download a backup" on the other device instead.');
+    else plain = pipe(bytes, new DecompressionStream('deflate-raw'), MAX_PLAIN);
+    return plain.then(function (out) {
+      if (out.length > MAX_PLAIN) throw new Error('too large');
+      var back = new TextDecoder('utf-8', { fatal: true }).decode(out), data = JSON.parse(back), a = data && data.account;
+      if (!a || typeof a !== 'object') throw new Error('no account');
+      var num = function (v) { return typeof v === 'number' && isFinite(v) ? v : 0; };
+      var holdings = a.positions && typeof a.positions === 'object' ? Object.keys(a.positions).length : 0;
+      var open = Array.isArray(a.orders) ? a.orders.filter(function (o) { return o && o.status === 'open'; }).length : 0;
+      var made = num(data.exported) ? new Date(num(data.exported)).toUTCString().slice(5, 22) + ' UTC' : 'an unknown date';
+      return { text: back, about: F.money(num(a.cash)) + ' in cash, ' + holdings + (holdings === 1 ? ' holding, ' : ' holdings, ') + open + (open === 1 ? ' open order' : ' open orders') + ', made on ' + made };
+    }).catch(function (e) {
+      throw new Error(/^That|^This/.test(e && e.message) ? e.message : e && e.message === 'too large' ? 'That code unpacks into more than a paper account can be.' : 'That transfer code is damaged.');
+    });
+  }
+  function receive(text, msgId) {
+    return readCode(text).then(function (got) {
+      return U.confirm('Replace the paper account on this device with the one in the code? It holds ' + got.about + '. The account that is here now will be gone.', { ok: 'Replace', danger: true }).then(function (yes) {
+        if (!yes) { say(msgId, 'Nothing was changed.', ''); return false; }
+        var r = P.importText(got.text);
+        say(msgId, r.ok ? 'The account was moved to this device.' : r.error, r.ok ? 'good' : 'bad');
+        if (r.ok) { $('pf-paste').value = ''; U.toast('The account was moved to this device.', 'ok'); }
+        return r.ok;
+      });
+    }, function (e) { say(msgId, e.message, 'bad'); return false; });
+  }
+  function copyOut(text, done) {
+    (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { U.toast(done, 'ok'); }, function () {
+      $('pf-paste').value = text; $('pf-paste').closest('details').open = true; $('pf-paste').select();
+      U.toast('Copying was not allowed. It is in the box under "Restore from a backup": copy it from there.', '');
+    });
+  }
+  function wireMove() {
+    function give(link) {
+      makeCode(false).then(function (code) {
+        var out = link ? location.origin + location.pathname + '#t=' + code : code;
+        say('pf-move-msg', out.length > ONE_MESSAGE ? 'This account makes a long ' + (link ? 'link' : 'code') + ' (' + F.num(out.length) + ' characters). Some chat apps cut a message at 4,096 characters: if it does not arrive whole, send the file from "Download a backup" instead.' : 'Whoever has the ' + (link ? 'link' : 'code') + ' has a copy of this account.', out.length > ONE_MESSAGE ? 'bad' : '');
+        copyOut(out, link ? 'Link copied.' : 'Transfer code copied.');
+      });
+    }
+    $('pf-tcode').addEventListener('click', function () { give(false); });
+    $('pf-tlink').addEventListener('click', function () { give(true); });
+    var hash = location.hash || '';
+    if (hash.indexOf('#t=') === 0) {   // a link from another device: take the code out of the address, then ask
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* the address is a nicety */ }
+      receive(hash.slice(3), 'pf-move-msg');
+    }
+  }
+  window.__transfer = { make: makeCode, read: readCode, receive: receive };
   function restore(text) {
+    if (isCode(text)) { receive(text, 'pf-restore-msg'); return; }
     U.confirm('Replace the paper account in this browser with the one in the backup?', { ok: 'Restore', danger: true }).then(function (yes) {
       if (!yes) return;
       var r = P.importText(text);
@@ -218,6 +315,7 @@
     });
   }
   function wireAccount() {
+    wireMove();
     $('pf-backup').addEventListener('click', function () {
       try {
         var url = URL.createObjectURL(new Blob([P.exportText()], { type: 'application/json' }));
