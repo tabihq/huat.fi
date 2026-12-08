@@ -792,9 +792,12 @@ def assets(src: Path) -> list[str]:
 def copy_assets(src: Path, out: Path):
     for name in assets(src):
         shutil.copy(src / name, out / name)
-    if (src / "research").is_dir():   # company figures for the research page, written by refresh_research.py
-        shutil.rmtree(out / "research", ignore_errors=True)   # so a company that was dropped does not linger
-        shutil.copytree(src / "research", out / "research", dirs_exist_ok=True)
+    # Two folders go along whole: the company figures for the research page, written by refresh_research.py, and the
+    # typefaces with their licence texts, which the site serves itself.
+    for folder in ("research", "fonts"):
+        if (src / folder).is_dir():
+            shutil.rmtree(out / folder, ignore_errors=True)   # so a file that was dropped does not linger
+            shutil.copytree(src / folder, out / folder, dirs_exist_ok=True)
 
 
 def render(file: str, title: str, body: str, built: str, src: Path = SRC, url: str = SITE_URL, tab: str = TAB_NAME, pages: list = PAGES) -> str:
