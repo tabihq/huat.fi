@@ -132,13 +132,16 @@
       if (!el.closest || !el.closest('.lay-on')) return 0;
       return Math.max(0, Math.floor(el.clientHeight));
     }
+    // Drawing changes the size of what is being watched, so a change seen by the observer is drawn in the next frame.
+    var waiting = 0;
+    function later() { if (!waiting) waiting = requestAnimationFrame(function () { waiting = 0; if (!dead) onSize(); }); }
     function onSize() {
       var w = width();
       if (w && (Math.abs(w - lastW) > 1 || Math.abs(roomHigh() - lastH) > 1)) draw();
     }
     merge(opts);
     draw();
-    if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(onSize); ro.observe(el); }
+    if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(later); ro.observe(el); }
     window.addEventListener('resize', onSize);   // the layout editor also says so when it has moved the panels
     return {
       update: function (n) { merge(n); draw(); },
