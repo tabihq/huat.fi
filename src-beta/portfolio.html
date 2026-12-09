@@ -26,6 +26,7 @@
     <section class="box" aria-label="Holdings" data-id="holdings" data-w="8" data-o="3">
       <div class="box-h"><b>Holdings</b><span id="pf-filters"></span></div>
       <div class="box-b dk-scroll" id="pf-holdings" style="--dk-max:520px"></div>
+      <div class="box-b dk-scroll" id="pf-perps" hidden></div>
     </section>
     <section class="box" aria-label="Activity" data-id="activity" data-w="8" data-o="5">
       <div class="box-h"><span id="pf-act-tabs"></span></div>
@@ -96,7 +97,10 @@
 .pf-targets button { grid-column: 1 / -1; min-height: 32px; }
 #pf-paste { width: 100%; font: 12px var(--mono); background: var(--low); color: var(--text); border: 1px solid var(--line); border-radius: var(--rad); }
 #pf details { margin: 8px 0; }
-#pf-holdings table, #pf-activity table, #pf-reb table { width: 100%; }
+#pf-holdings table, #pf-activity table, #pf-reb table, #pf-perps table { width: 100%; }
+#pf-perps { border-top: 1px solid var(--line, #23262d); }
+#pf-perps h3 { margin: 8px 8px 4px; font: 600 12px/16px var(--mono); text-transform: uppercase; color: var(--dim); }
+#pf-perps .note { margin: 6px 8px 8px; }
 .pf-w { display: inline-block; width: 40px; height: 4px; background: var(--high); vertical-align: middle; margin-left: 6px; }
 .pf-w i { display: block; height: 100%; background: var(--accent); }
 .pf-row button, #pf details button { min-height: 32px; }
@@ -107,5 +111,6 @@
 <script src="market.js?v={{v}}"></script>
 <script src="paper.js?v={{v}}"></script>
 <script src="perf.js?v={{v}}"></script>
+<script src="perps.js?v={{v}}"></script>
 <script src="page-portfolio.js?v={{v}}"></script>
 <script src="layout.js?v={{v}}"></script>

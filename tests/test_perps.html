@@ -118,5 +118,34 @@ test('a 10x short on another contract, closed with a profit; limits and refusals
   t.eq([$('pp-go').disabled, parseFloat($('pp-qty').value) > 0], [false, true], 'Max gives a size the account accepts');
   t.eq(Pages.errors, [], 'no errors on the page');
 });
+
+test('the Portfolio page shows the perps and counts them', async function (t) {
+  w = await Pages.open('/_dev/portfolio?mock=1'); d = w.document;
+  var P = w.HuatPaper, X = w.HuatPerps;
+  P.reset();
+  await wait(100);
+  t.ok($('pf-perps').hidden, 'an account without perps shows no Perps table');
+  await X.ready;
+  X.mockControl.set('BTC', { mark: 40000, index: 40000, rate: 0.0001, spread: 0 });
+  t.ok(P.perps.place({ sym: 'BTC', side: 'buy', type: 'market', qty: 1, lev: 10 }, X.quote('BTC')).ok, 'a 10x long is opened');
+  X.mockControl.set('SOL', { mark: 100, index: 100, rate: 0.0001, spread: 0 });
+  P.perps.place({ sym: 'SOL', side: 'sell', type: 'market', qty: 10, lev: 5 }, X.quote('SOL'));
+  X.mockControl.set('BTC', { mark: 41000, index: 41000, rate: 0.0001, spread: 0 });
+  await wait(300);
+  var rows = Array.prototype.map.call(d.querySelectorAll('#pf-perps tbody tr'), function (r) { return Array.prototype.map.call(r.children, function (c) { return c.textContent.trim(); }).join(' | '); });
+  t.eq(rows.length, 2, 'two rows');
+  t.ok(/^BTC \| Long \| 1 \| 10x \| 40,000\.0 \| 41,000\.0 \| 38,000\.0 \| \$4,000\.00 \| .*1,000\.00 .*25\.00%/.test(rows[0]), 'contract, side, size, leverage, entry, mark, liquidation price, margin and result: ' + rows[0]);
+  t.ok(/^SOL \| Short \| 10 \| 5x \| 100\.00 \| 100\.00 \| 110\.00 \| \$200\.00/.test(rows[1]), 'the short too: ' + rows[1]);
+  t.ok(/m=perps&s=BTC/.test(d.querySelector('#pf-perps a').getAttribute('href')), 'a contract links to the Trade page in Perps mode');
+  var v = P.value({}, { BTC: X.quote('BTC'), SOL: X.quote('SOL') });
+  t.eq([v.nav, v.cash], [100000 + 1000 - 20 - 0.5, 100000 - 4000 - 200 - 20.5], 'the account counts the result, and cash is down by the margins and fees');
+  t.ok(d.body.textContent.indexOf(w.HuatUI.fmt.money(v.nav)) >= 0, 'and the figure at the top of the page is that account value');
+  t.ok(/Margin set aside \$4,200\.00/.test($('pf-perps').textContent), 'with the margin set aside in words');
+  t.ok(JSON.parse(P.exportText()).perps.positions.SOL.qty === -10, 'the backup, and so the transfer code, carries the positions');
+  X.mockControl.set('BTC', { mark: 38000, index: 38000, rate: 0.0001, spread: 0 });
+  await wait(300);
+  t.eq(d.querySelectorAll('#pf-perps tbody tr').length, 1, 'a liquidation while this page is open removes the row');
+  t.eq(Pages.errors, [], 'no errors on the page');
+});
 </script>
 </html>
