@@ -15,6 +15,13 @@
     } catch (e) { /* preferences are optional */ }
     return null;
   }
+  // Spot or Perps: the address decides (m=perps, m=spot); without it, a plain visit opens the mode used last, and a link
+  // to a name (s=NVDA) opens Spot. In Perps mode page-perps.js fills the page and this script leaves it alone.
+  var search = String(location.search), asked = /(^|[?&])m=perps(&|$)/.test(search) ? 'perps' : /(^|[?&])m=spot(&|$)/.test(search) ? 'spot' : '';
+  var mode = asked || (!/(^|[?&])s=/.test(search) && pref('mode') === 'perps' ? 'perps' : 'spot');
+  if (mode === 'perps' && !(window.HuatPerps && P.perps)) mode = 'spot';
+  window.HuatTradeMode = mode;
+  if (mode === 'perps') return;
   var CLS = { stock: 'Stock', etf: 'Fund', crypto: 'Crypto' };
   var SIZES = [{ id: '1', label: '1M' }, { id: '5', label: '5M' }, { id: '15', label: '15M' }, { id: '60', label: '1H' }, { id: '1440', label: '1D' }];
   var TIF_HELP = { day: 'Day: ends at 16:00 New York time (00:00 UTC for crypto) if it has not filled.', gtc: 'Good till cancelled: stays until it fills or you cancel it.', ioc: 'Immediate or cancel: fills at once or not at all.' };

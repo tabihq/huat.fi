@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Trade page: perps</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>Trade page: perps</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script src="pages.js"></script>
+<script>
+// The real page in a frame, in Perps mode, with a simulated feed that the test steers. Every figure is invented.
+// The account is the separate mock one.
+window.TEST_LIMIT = 60000;
+var w, d, wait = Pages.wait;
+function $(id) { return d.getElementById(id); }
+function txt(id) { return $(id).textContent.replace(/\s+/g, ' ').trim(); }
+function cells() { return Array.prototype.map.call(d.querySelectorAll('#tr-blotter tbody td'), function (c) { return c.textContent.trim(); }).join(' '); }
+function set(sym, mark, rate) { w.HuatPerps.mockControl.set(sym, { mark: mark, index: mark, rate: rate === undefined ? 0.0001 : rate, spread: 0 }); }
+async function go() { var label = txt('pp-go'), off = $('pp-go').disabled; if (!off) $('pp-go').click(); await wait(50); return { label: label, refused: off }; }
+async function openPerps(query) {
+  w = await Pages.open('/_dev/trade?mock=1' + (query || '&m=perps')); d = w.document;
+}
+
+test('the switch: Spot by default, Perps by the address, and remembered', async function (t) {
+  w = await Pages.open('/_dev/trade?mock=1&s=NVDA'); d = w.document;
+  w.HuatPaper.reset();
+  try { w.localStorage.removeItem('huat.beta.trade.mode'); w.localStorage.removeItem('huat.beta.trade.perp'); w.localStorage.removeItem('huat.beta.trade.lev'); } catch (e) { /* fine */ }
+  var sw = $('tr-mode');
+  t.ok(!sw.hidden && sw.querySelector('[data-mode="spot"]').getAttribute('aria-pressed') === 'true', 'the Trade page shows the switch, on Spot');
+  t.eq([txt('tr-sym'), !!$('pp-form'), $('tr-form').hidden], ['NVDA', false, false], 'and Spot works as before');
+  sw.querySelector('[data-mode="perps"]').click();
+  for (var k = 0; k < 100; k++) { await wait(100); try { if (w.document.documentElement.dataset.mode === 'perps' && w.document.documentElement.dataset.ready === '1') break; } catch (e) { /* loading */ } }
+  d = w.document;
+  t.ok(/[?&]m=perps/.test(w.location.search), 'pressing Perps puts m=perps in the address');
+  t.eq([txt('tr-cls'), txt('tr-src'), $('tr-form').hidden, !!$('pp-form')], ['Perp', 'Simulated prices', true, true], 'and the page is in Perps mode with its own ticket');
+  await openPerps('');
+  t.eq(d.documentElement.dataset.mode, 'perps', 'a plain visit afterwards opens the mode used last');
+  await openPerps('&s=NVDA');
+  t.eq([d.documentElement.dataset.mode || '', txt('tr-sym')], ['', 'NVDA'], 'but a link to a name opens Spot');
+  await openPerps('&m=spot');
+  t.eq(d.documentElement.dataset.mode || '', '', 'and m=spot always does');
+});
+
+test('a 10x long: ticket, position, result on the mark price, liquidation', async function (t) {
+  await openPerps();
+  w.HuatPaper.reset();
+  t.eq([txt('tr-sym'), /Bitcoin perpetual future/.test(txt('tr-name'))], ['BTC', true], 'opens on the largest contract');
+  t.ok(/[?&]s=BTC/.test(w.location.search), 'and the address names it');
+  set('BTC', 40000);
+  t.eq([txt('tr-last'), txt('pp-index'), txt('pp-rate')], ['40,000.0', '40,000.0', '0.0100% (87.6% a year)'], 'mark, index and funding rate per hour and per year');
+  t.ok(/min/.test(txt('pp-next')), 'time to the next rate');
+  t.ok(d.querySelectorAll('#tr-book .dk-lv:not([hidden])').length === 20, 'the order book comes from the feed');
+  var words = txt('pp-words');
+  t.ok(/Leverage is/.test(words) && /Margin is/.test(words) && /The liquidation price is/.test(words) && /Funding is/.test(words), 'one sentence each for leverage, margin, liquidation price and funding');
+  t.eq([$('pp-lev').value, txt('pp-go'), $('pp-go').disabled], ['10', 'Enter a size', true], '10x to start with, nothing to place yet');
+  Pages.type($('pp-qty'), '1');
+  t.eq([txt('pp-est-price'), txt('pp-est-value'), txt('pp-est-margin'), txt('pp-est-fee')], ['40,000.0', '$40,000.00', '$4,000.00', '$20.00'], 'the ticket: price, value, margin, assumed fee');
+  t.eq([txt('pp-est-liq'), /You pay \$4\.00/.test(txt('pp-est-fund'))], ['38,000.0 (5% away from entry)', true], 'liquidation price and funding per hour before the order');
+  t.ok(/At 10x, a move of 5% against you/.test(txt('pp-msgs')), 'and a plain warning');
+  var o = await go();
+  t.eq(o.label, 'Long 1 BTC at 10x', 'the button says what will happen');
+  t.ok(/Positions \(1\)/.test(txt('tr-tabs')), 'a position shows');
+  var row = cells();
+  t.ok(/BTC Long 1 10x 40,000\.0/.test(row) && /38,000\.0 \$4,000\.00/.test(row), 'with side, size, leverage, entry, liquidation price and margin');
+  t.eq([$('pp-lev').disabled, /position is at 10x/.test(txt('pp-lev-note'))], [true, true], 'more orders on it use its leverage');
+  t.ok(/Entry/.test($('tr-chart').textContent) && /Liquidation/.test($('tr-chart').textContent), 'entry and liquidation price are lines on the chart');
+  set('BTC', 41000);
+  row = cells();
+  t.ok(/41,000\.0/.test(row) && /1,000\.00/.test(row) && /25\.00%/.test(row), 'the result follows the mark: +1,000, 25% of the margin');
+  t.eq(w.HuatPaper.value({}).nav, 100980, 'and is in the account');
+  set('BTC', 38000);
+  t.ok(/Positions \(0\)/.test(txt('tr-tabs')), 'pushed to the liquidation price, the position is closed');
+  Pages.press(w, '#tr-tabs', 'Activity');
+  t.ok(/Liquidated: the BTC long was closed at 38000/.test(txt('tr-blotter')), 'the activity list says so');
+  Pages.press(w, '#tr-tabs', 'Fills');
+  t.ok(/Liquidated/.test(txt('tr-blotter')) && /2,000\.00/.test(txt('tr-blotter')), 'the fill is labelled liquidated, with its loss');
+  t.eq(w.HuatPaper.value({}).nav, 97980, 'the account lost half the margin and the opening fee, no more');
+  t.eq($('pp-lev').disabled, false, 'leverage can be chosen again');
+});
+
+test('a 10x short on another contract, closed with a profit; limits and refusals', async function (t) {
+  await openPerps();
+  w.HuatPaper.reset();
+  $('pp-pick').value = 'SOL'; $('pp-pick').dispatchEvent(new w.Event('change'));
+  await wait(200);
+  t.eq(txt('tr-sym'), 'SOL', 'the contract list switches the page');
+  t.ok(/[?&]s=SOL/.test(w.location.search), 'and the address');
+  set('SOL', 100);
+  Pages.press(w, '#pp-form .dk-bs', 'Sell / Short');
+  Pages.type($('pp-qty'), '10');
+  t.eq([txt('pp-est-margin'), txt('pp-est-liq'), /You receive/.test(txt('pp-est-fund'))], ['$100.00', '105.00 (5% away from entry)', true], 'a short: margin, a liquidation price above, and it receives funding');
+  var o = await go();
+  t.eq(o.label, 'Short 10 SOL at 10x', 'short wording');
+  set('SOL', 90);
+  Pages.press(w, '#tr-tabs', 'Positions');
+  t.ok(/SOL Short 10 10x/.test(cells()) && /100\.00%/.test(cells()), 'the short gains when the price falls: +100 on a margin of 100');
+  d.querySelector('[data-close="SOL"]').click(); await wait(50);
+  t.ok(/Positions \(0\)/.test(txt('tr-tabs')), 'Close closes it at the market');
+  var v = w.HuatPaper.value({});
+  t.eq([v.perps.realized, v.perps.fees, v.nav], [100, 0.95, 100099.05], 'the profit less the two fees lands in the account');
+  // a limit below the market waits, holds margin back, and can be cancelled
+  Pages.press(w, '#pp-form .dk-bs', 'Buy / Long'); Pages.press(w, '#pp-type', 'Limit');
+  Pages.type($('pp-qty'), '10'); Pages.type($('pp-price'), '80');
+  o = await go();
+  t.eq(o.label, 'Place limit: Long 10 SOL at 10x at $80.00', 'limit wording');
+  t.ok(/Waiting orders \(1\)/.test(txt('tr-tabs')), 'it waits');
+  set('SOL', 79);
+  t.ok(/Waiting orders \(0\)/.test(txt('tr-tabs')) && /Positions \(1\)/.test(txt('tr-tabs')), 'and fills when the price comes down to it');
+  Pages.press(w, '#pp-type', 'Limit'); Pages.type($('pp-qty'), '1'); Pages.type($('pp-price'), '50');
+  await go();
+  Pages.press(w, '#tr-tabs', 'Waiting orders');
+  d.querySelector('[data-cancel]').click(); await wait(50);
+  t.ok(/Waiting orders \(0\)/.test(txt('tr-tabs')), 'cancel works');
+  // too large for the account
+  Pages.press(w, '#pp-type', 'Market'); Pages.type($('pp-qty'), '900000');
+  t.eq([$('pp-go').disabled, txt('pp-go'), /Not enough free money/.test(txt('pp-msgs'))], [true, 'This order cannot be placed', true], 'an order the account cannot back is refused in words');
+  Pages.press(w, '#pp-form [aria-label="Quick size"]', 'Max');
+  t.eq([$('pp-go').disabled, parseFloat($('pp-qty').value) > 0], [false, true], 'Max gives a size the account accepts');
+  t.eq(Pages.errors, [], 'no errors on the page');
+});
+</script>
+</html>
