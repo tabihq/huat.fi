@@ -8,6 +8,8 @@ Only data that may be republished is used:
   - US Treasury daily par yield curve (treasury.gov, official CSV)
   - Euro reference exchange rates from the European Central Bank: via the Frankfurter API for the currency page, and from
     the ECB's own history file for the currency cells on the Price chart page (data/fx.json)
+  - Monthly commodity prices from the World Bank (its "Pink Sheet"), for the commodity cells on the Price chart page
+    (data/commodities.json)
   - Odds for the coming Federal Reserve decisions: prices from Kalshi's public market-data address, shown with their source
   - If those cannot be read: US Treasury daily bill rates and the effective federal funds rate (Federal Reserve Bank of
     New York) for a rougher estimate of the next decision; meeting dates from the Federal Reserve Board
@@ -28,6 +30,7 @@ import re
 import shutil
 import sys
 import time
+import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from html import escape
@@ -924,8 +927,137 @@ def fx_facts(now: datetime, offline: bool = False) -> tuple[dict | None, bool]:
     return data, True
 
 
+# Commodities: the World Bank's monthly prices (its "Pink Sheet"): for some seventy commodities the average price of
+# every month since 1960, published in the first days of the next month as a spreadsheet. The address of the
+# spreadsheet changes over the years, so it is read from the Bank's commodity page each time. The site gets a file,
+# data/commodities.json, with the last WB_MONTHS months of the commodities people chart and each one's highest and
+# lowest month since 1960; the browser works out the rest (commodity.js). The Bank's commodity page points to its
+# open-data terms for this data (Creative Commons Attribution 4.0): the cells name the World Bank and link there.
+WB_PAGE = "https://www.worldbank.org/en/research/commodity-markets"
+WB_CACHE = HERE / ".cache" / "commodities.json"
+WB_FORMAT = 1                     # goes up when the shape of data/commodities.json changes
+WB_FRESH = timedelta(days=3)      # the prices change once a month: a kept answer goes out again for this long,
+WB_DUE = timedelta(hours=12)      # but only for half a day while last month's prices are not in it yet
+WB_MONTHS = 241                   # twenty years and a month, for the change over twenty years
+WB_SERIES = {                     # the name used here: the column's name in the sheet "Monthly Prices"
+    "gold": "Gold", "silver": "Silver", "platinum": "Platinum", "copper": "Copper", "aluminum": "Aluminum", "nickel": "Nickel",
+    "wti": "Crude oil, WTI", "brent": "Crude oil, Brent", "natgas": "Natural gas, US", "wheat": "Wheat, US SRW", "maize": "Maize",
+    "soybeans": "Soybeans", "coffee": "Coffee, Arabica", "sugar": "Sugar, world", "cotton": "Cotton, A Index",
+}
+_XL = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_XR = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+
+def _sheet_rows(z: zipfile.ZipFile, name: str):
+    """The rows of one sheet of a spreadsheet file (.xlsx), each as {column number: text}. A spreadsheet file is a
+    zip of XML files, so the standard library reads it."""
+    book = ET.parse(z.open("xl/workbook.xml")).getroot()
+    rels = {r.get("Id"): r.get("Target") for r in ET.parse(z.open("xl/_rels/workbook.xml.rels")).getroot()}
+    target = next(rels[s.get(_XR + "id")] for s in book.find(_XL + "sheets") if s.get("name") == name)
+    strings = []
+    if "xl/sharedStrings.xml" in z.namelist():
+        strings = ["".join(t.text or "" for t in si.iter(_XL + "t"))
+                   for si in ET.parse(z.open("xl/sharedStrings.xml")).getroot().findall(_XL + "si")]
+    for row in ET.parse(z.open("xl/" + target.lstrip("/").removeprefix("xl/"))).getroot().iter(_XL + "row"):
+        cells = {}
+        for c in row.findall(_XL + "c"):
+            letters = re.match(r"[A-Z]+", c.get("r", ""))
+            v = c.find(_XL + "v")
+            if not letters or (v is None and c.get("t") != "inlineStr"):
+                continue
+            col = 0
+            for ch in letters.group(0):
+                col = col * 26 + ord(ch) - 64
+            if v is None:
+                text = "".join(t.text or "" for t in c.iter(_XL + "t"))
+            else:
+                text = strings[int(v.text)] if c.get("t") == "s" else v.text
+            cells[col - 1] = text
+        yield cells
+
+
+def commodity_figures(raw: bytes, now: datetime) -> dict:
+    """Turns the World Bank's monthly spreadsheet into what data/commodities.json holds. The sheet "Monthly Prices"
+    has a row of names, under it a row of units like ($/bbl), then a row a month (1960M01 ...) with a price in each
+    column, or a mark where there is none."""
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        if sum(i.file_size for i in z.infolist()) > 60_000_000:
+            raise ValueError("the World Bank file is far larger than it should be")
+        rows = list(_sheet_rows(z, "Monthly Prices"))
+    first = next(i for i, r in enumerate(rows) if re.fullmatch(r"\d{4}M\d\d", str(r.get(0, "")).strip()))
+    top = next(i for i in range(first) if any(str(v).strip() == "Gold" for v in rows[i].values()))
+    names = {re.sub(r"[\s*]+$", "", str(v).strip()): c for c, v in rows[top].items()}
+    units = rows[top + 1]
+    note = next((str(v).strip() for r in rows[:top] for v in r.values() if str(v).strip().lower().startswith("updated on")), "")
+    months, table = [], []
+    for r in rows[first:]:
+        m = re.fullmatch(r"(\d{4})M(\d\d)", str(r.get(0, "")).strip())
+        if m:
+            months.append(f"{m.group(1)}-{m.group(2)}")
+            table.append(r)
+    if len(months) < 300:
+        raise ValueError("the World Bank file has too few months")
+    series = {}
+    for key, name in WB_SERIES.items():
+        col = names.get(name)
+        if col is None:
+            continue
+        values = []
+        for r in table:
+            try:
+                v = float(r.get(col, ""))
+            except (TypeError, ValueError):
+                v = None
+            values.append(v if v and v > 0 else None)
+        found = _extremes(months, values)
+        if not found or all(v is None for v in values[-3:]):   # a commodity the Bank no longer prices is left out
+            continue
+        series[key] = {"name": name, "unit": re.sub(r"^\(|\)$", "", str(units.get(col, "")).strip()),
+                       "v": [None if v is None else _sig(v) for v in values[-WB_MONTHS:]],
+                       "hi": found[:2], "lo": found[2:4], "first": found[4]}
+    if "gold" not in series:
+        raise ValueError("the World Bank file has no gold price")
+    return {"v": WB_FORMAT, "source": "World Bank Commodity Price Data (The Pink Sheet)", "page": WB_PAGE,
+            "updated": note[len("updated on"):].strip(), "fetched": now.isoformat(timespec="seconds"),
+            "months": months[-WB_MONTHS:], "series": series}
+
+
+def commodity_facts(now: datetime, offline: bool = False) -> tuple[dict | None, bool]:
+    """The commodity figures for data/commodities.json, and whether they were fetched just now. Kept in .cache like
+    the currency figures; when the World Bank cannot be reached, the kept ones go out however old they are."""
+    kept = None
+    try:
+        kept = json.loads(WB_CACHE.read_text(encoding="utf-8"))
+        if kept.get("v") != WB_FORMAT:
+            kept = None
+    except (OSError, ValueError, AttributeError):
+        pass
+    if offline:
+        return kept, False
+    if kept:
+        last_month = (now.date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+        if now - datetime.fromisoformat(kept["fetched"]) < (WB_DUE if kept["months"][-1] < last_month else WB_FRESH):
+            return kept, False
+    try:
+        page = requests.get(WB_PAGE, headers=UA, timeout=60)
+        page.raise_for_status()
+        link = re.search(r"https://thedocs\.worldbank\.org/[^\"'\s<>]+/CMO-Historical-Data-Monthly\.xlsx", page.text)
+        if not link:
+            raise ValueError("no link to the monthly prices on the World Bank's page")
+        r = requests.get(link.group(0), headers=UA, timeout=120)
+        r.raise_for_status()
+        data = commodity_figures(r.content, now)
+    except Exception as e:   # the cells then say the figures are missing; the rest of the site is built all the same
+        print(f"Commodity figures: not refreshed ({type(e).__name__}: {e})")
+        return kept, False
+    WB_CACHE.parent.mkdir(exist_ok=True)
+    WB_CACHE.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    print(f"Commodity figures: World Bank monthly prices to {data['months'][-1]} for {len(data['series'])} commodities")
+    return data, True
+
+
 def write_data(out: Path, files: dict):
-    """The figures the build makes for the pages' scripts (data/fx.json and so on). A part that could not be made is
+    """The figures the build makes for the pages' scripts (data/fx.json, data/commodities.json). A part that could not be made is
     left out, and the script that wanted it says so on the page."""
     folder = out / "data"
     folder.mkdir(exist_ok=True)
@@ -1022,7 +1154,8 @@ def main():
             TOKENS_FILE.parent.mkdir(exist_ok=True)
             TOKENS_FILE.write_text(json.dumps({"tokens": tokens, "curve_date": curve_date, "built": built}, ensure_ascii=False), encoding="utf-8")
     fx, fx_fetched = fx_facts(now, args.offline)
-    cache_changed = cache_changed or fx_fetched
+    commodities, commodities_fetched = commodity_facts(now, args.offline)
+    cache_changed = cache_changed or fx_fetched or commodities_fetched
     if OUT.exists() and not args.only:
         shutil.rmtree(OUT)
     # the main pages, then the beta copy if there is one: (where the pages come from, where they go, address, tab name, its pages)
@@ -1033,7 +1166,7 @@ def main():
     for src, out, url, tab, pages in sets:
         out.mkdir(parents=True, exist_ok=True)
         copy_assets(src, out)
-        write_data(out, {"fx.json": fx})
+        write_data(out, {"fx.json": fx, "commodities.json": commodities})
         for file, _, title in pages:
             if args.only and file not in args.only:
                 continue

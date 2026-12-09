@@ -3,8 +3,9 @@
 <!-- The Ticker and Compare boxes and, beside them, a row of small cells that says what is being charted: for a coin
      its price, rank and market figures (coin.js, from CoinGecko, credited in the first cell in the words CoinGecko's
      terms ask for), for a company its key figures (company.js, from its SEC filings), for a pair of currencies
-     the reference rate and how it has moved (currency.js, from the ECB's rates in data/fx.json). facts.js draws
-     the cells. -->
+     the reference rate and how it has moved (currency.js, from the ECB's rates in data/fx.json), for a commodity
+     its monthly average price (commodity.js, from the World Bank's prices in data/commodities.json), for a stock
+     index what it is and whether its exchange is open (stockindex.js, no data). facts.js draws the cells. -->
 <div class="ch-top">
   <form class="bar" id="f">
     <label>Ticker<input class="tk" id="sym" value="AAPL" autocomplete="off" spellcheck="false"></label>
@@ -21,7 +22,7 @@
 <div class="widget"><div class="tradingview-widget-container" id="tv" style="height:100%;width:100%"></div></div>
 <p class="note">Chart by <a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank">TradingView</a>. US stock prices in this free widget are delayed. Use the toolbar on the chart for the time range, log scale and indicators.
 If a ticker is not found, add its exchange, for example <code>NASDAQ:AAPL</code> or <code>LSE:SHEL</code>.
-For a coin, the figures beside the Ticker box come from <a href="https://www.coingecko.com" rel="noopener nofollow" target="_blank">CoinGecko</a> and cover all exchanges together. For a company they are the key figures of its latest fiscal year, from its filings with the SEC: its name there opens the Research page, which has the rest. For a pair of currencies, and for the dollar index, they come from the reference rates of the <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html" rel="noopener nofollow" target="_blank">European Central Bank</a>: one rate each working day, not a live price. Rates between two currencies other than the euro, the changes, the highs and lows, and the dollar index are worked out by this site from those rates. They follow the Ticker box, not a name changed inside the chart itself.</p>
+For a coin, the figures beside the Ticker box come from <a href="https://www.coingecko.com" rel="noopener nofollow" target="_blank">CoinGecko</a> and cover all exchanges together. For a company they are the key figures of its latest fiscal year, from its filings with the SEC: its name there opens the Research page, which has the rest. For a pair of currencies, and for the dollar index, they come from the reference rates of the <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html" rel="noopener nofollow" target="_blank">European Central Bank</a>: one rate each working day, not a live price. Rates between two currencies other than the euro, the changes, the highs and lows, and the dollar index are worked out by this site from those rates. For a commodity they are the <a href="https://www.worldbank.org/en/research/commodity-markets" rel="noopener nofollow" target="_blank">World Bank</a>&rsquo;s monthly average prices (Commodity Price Data, the &ldquo;Pink Sheet&rdquo;, CC BY 4.0): one figure a month, not a live price, with the changes, highs, lows and averages worked out by this site. For a stock index they say what the index is and whether its exchange is open by its usual hours: this site shows no index levels of its own. They follow the Ticker box, not a name changed inside the chart itself.</p>
 
 <style>
 /* The top row: the Ticker and Compare boxes and, beside them, the facts cells (under them when the screen is narrow). */
@@ -33,7 +34,7 @@ For a coin, the figures beside the Ticker box come from <a href="https://www.coi
    the row keeps its height whatever the figures are. */
 .cf-cards, .cf-msg { flex: 1 1 0; min-width: 0; }
 .cards.cf-cards { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
-.cf[data-kind="company"] .cards.cf-cards { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }   /* a company's cells hold shorter texts: that leaves room for the button on a 1920 px screen */
+.cf[data-kind="company"] .cards.cf-cards, .cf[data-kind="commodity"] .cards.cf-cards { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }   /* a company's cells hold shorter texts: that leaves room for the button on a 1920 px screen */
 a.cf-go { flex: none; display: flex; align-items: center; box-sizing: border-box; height: 50px; padding: 0 10px; color: var(--accent); font: 600 12px/16px var(--ui); text-decoration: none; white-space: nowrap; }   /* ends the row: opens the same name on another page */
 a.cf-go:hover { border-color: var(--accent); }
 @media (max-width: 700px) { .cf { flex-wrap: wrap; } a.cf-go { flex: 1 1 100%; height: 32px; justify-content: center; } }
@@ -66,12 +67,14 @@ body.wide .widget { height: max(460px, calc(100vh - 235px - var(--cf-h, 0px))); 
 <script src="page-research.js?v={{v}}"></script>
 <script src="company.js?v={{v}}"></script>
 <script src="currency.js?v={{v}}"></script>
+<script src="commodity.js?v={{v}}"></script>
+<script src="stockindex.js?v={{v}}"></script>
 <script>
 (function () {
   const box = document.getElementById('tv'), sym = document.getElementById('sym'), cmp = document.getElementById('cmp');
   const clean = s => s.trim().toUpperCase().replace(/[^A-Z0-9:._!-]/g, '').slice(0, 30);
   const q = new URLSearchParams(location.search);
-  // A test page (mock=1 in the address) loads nothing from outside: no chart, and made-up coin facts (company and currency figures are the site's own files). &tape=1 brings the live parts back.
+  // A test page (mock=1 in the address) loads nothing from outside: no chart, and made-up coin facts (company, currency and commodity figures are the site's own files). &tape=1 brings the live parts back.
   const mock = q.get('mock') === '1', live = !mock || q.get('tape') === '1';
   function load() {
     const s = clean(sym.value) || 'AAPL', c = clean(cmp.value);
@@ -90,8 +93,8 @@ body.wide .widget { height: max(460px, calc(100vh - 235px - var(--cf-h, 0px))); 
       box.appendChild(tag);
     }
     history.replaceState(null, '', '?t=' + encodeURIComponent(s) + (c ? '&c=' + encodeURIComponent(c) : '') + (mock ? '&mock=1' : '') + (mock && live ? '&tape=1' : ''));
-    // the cells beside the boxes: a coin's facts, a company's key figures, a currency pair's rates, or none (each of the three hides its own)
-    return Promise.all([window.HuatCoin, window.HuatCompany, window.HuatCurrency].map(kind => kind ? kind.show(s) : null));
+    // the cells beside the boxes: a coin's facts, a company's key figures, a currency pair's rates, a commodity's monthly prices, an index's facts, or none (each kind hides its own)
+    return Promise.all([window.HuatCoin, window.HuatCompany, window.HuatCurrency, window.HuatCommodity, window.HuatIndex].map(kind => kind ? kind.show(s) : null));
   }
   if (q.get('t')) { sym.value = clean(q.get('t')); cmp.value = clean(q.get('c') || ''); }
   window.HuatTapeShow = function (name) { sym.value = clean(name); load(); var n = document.getElementById('tape-note'); if (n) n.remove(); };   // a name clicked in the price tape

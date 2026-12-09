@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Commodity figures on the Chart page</title>
+<link rel="stylesheet" href="/_src/style.css">
+<style>body { padding: 16px; font-family: ui-monospace, Consolas, monospace; }</style>
+<h1>Commodity figures on the Chart page</h1>
+<pre id="out">running&hellip;</pre>
+<script src="harness.js"></script>
+<script src="pages.js"></script>
+<script src="/_src/ui.js"></script>
+<script src="/_src/facts.js"></script>
+<script src="/_src/commodity.js"></script>
+<script>
+// The first tests hand commodity.js a small made-up file, in which every figure can be worked out by hand. The last
+// two drive the real Chart page, which reads the file of the last build (python build.py): the World Bank's prices.
+window.TEST_LIMIT = 40000;
+var C = window.HuatCommodity, F = window.HuatUI.fmt, wait = Pages.wait;
+
+// A made-up data/commodities.json: 241 months from November 2006 to November 2026. Gold starts at $1,000 and gains
+// $10 a month ($3,400 in the last); copper is a flat $11,023.10 a tonne, which is $5.00 a pound; wheat a flat
+// $220.4622 a tonne, $6.00 a bushel; natural gas a flat $2.94 with no record in the file; silver has no price in
+// the last month.
+function made() {
+  var months = [], y = 2006, m = 11;
+  while (months.length < 241) { months.push(y + '-' + (m < 10 ? '0' : '') + m); if (++m > 12) { m = 1; y++; } }
+  function col(fn) { return months.map(function (_, i) { return fn(i); }); }
+  function flat(x) { return col(function () { return x; }); }
+  return { v: 1, updated: 'December 02, 2026', months: months, series: {
+    gold: { name: 'Gold', unit: '$/troy oz', v: col(function (i) { return 1000 + 10 * i; }), hi: [5020, '2026-02'], lo: [35, '1960-01'], first: '1960-01' },
+    silver: { name: 'Silver', unit: '$/troy oz', v: col(function (i) { return i === 240 ? null : 40; }), hi: [92.1, '2026-01'], lo: [0.9, '1960-01'], first: '1960-01' },
+    copper: { name: 'Copper', unit: '$/mt', v: flat(11023.1), hi: [14508, '2026-10'], lo: [607, '1961-01'], first: '1960-01' },
+    wheat: { name: 'Wheat, US SRW', unit: '$/mt', v: flat(220.4622), hi: [446.7, '2022-03'], lo: [85.3, '1999-07'], first: '1979-01' },
+    natgas: { name: 'Natural gas, US', unit: '$/mmbtu', v: flat(2.94) }
+  } };
+}
+function cells(f) { return f.cells.map(function (c) { return [c.k, c.v, c.n, c.s]; }); }
+function moves(f) { return f.moves.map(function (m) { return [m.label].concat(m.list.map(function (x) { return [x.k, x.v, x.tone].join(' ').trim(); })); }); }
+
+test('which names are commodities', function (t) {
+  function all(list) { return list.map(C.nameOf); }
+  t.eq(all(['OANDA:XAUUSD', 'tvc:gold', 'COMEX:GC1!', 'XAGUSD', 'OANDA:XPTUSD', 'OANDA:XCUUSD', 'TVC:USOIL', 'NYMEX:CL1!', 'TVC:UKOIL', 'ICEEUR:BRN1!', 'OANDA:NATGASUSD', 'OANDA:WHEATUSD', 'CBOT:ZC2!', 'OANDA:SUGARUSD']),
+    ['gold', 'gold', 'gold', 'silver', 'platinum', 'copper', 'wti', 'wti', 'brent', 'brent', 'natgas', 'wheat', 'maize', 'sugar'],
+    'a broker\u2019s name for it, its plain name, or its nearest futures contracts');
+  var not = ['NYSE:GOLD', 'AMEX:CORN', 'AMEX:GLD', 'FX:EURUSD', 'COINBASE:BTCUSD', 'NASDAQ:AAPL', 'OANDA:XPDUSD', 'CME:ES1!', 'GC3!', 'A:B:C', '', null, undefined, '<b>'];
+  t.eq(all(not), not.map(function () { return ''; }), 'a share or a fund with the same letters, a currency, a coin, a commodity the World Bank has no price for and nonsense are not');
+});
+
+test('gold: every figure by hand', function (t) {
+  var file = made(), f = C.facts(file, 'OANDA:XAUUSD');
+  t.eq([file.months[0], file.months[121], file.months[229], file.months[240]], ['2006-11', '2016-12', '2025-12', '2026-11'], '(the made-up months: the first, ten years back, twelve months back, the last)');
+  t.eq([f.name, f.month, f.price, f.head.v, f.head.n, f.head.tag, f.head.fresh, f.head.s], ['Gold', '2026-11', '$3,400', '$3,400', 'per troy oz', 'monthly average', 'Nov 2026', 'a month\u2019s average, not a live price'],
+    'the first cell: the name, the latest month, its average price and unit, and that it is not live');
+  t.eq([f.head.credit.text, /^https:\/\/www\.worldbank\.org\//.test(f.head.credit.href), /Pink Sheet/.test(f.head.credit.title), /last did on December 02, 2026/.test(f.head.freshTitle), /not a live price/.test(f.head.title)],
+    ['World Bank', true, true, true, true], 'the World Bank is named beside the figure, with a link, and the hover texts say when it published');
+  t.eq(cells(f), [['12-month high', '$3,400', '0.00%', 'Nov 2026'], ['12-month low', '$3,290', '+3.34%', 'Dec 2025'], ['Record month', '$5,020', '-32.3%', 'Feb 2026'], ['10-year average', '$2,805', '+21.2%', 'since Dec 2016']],
+    'the highest and lowest of the last twelve months, the record month from the file, and the average of 120 months, each with the distance from it now');
+  t.eq(moves(f), [['Change', '1m +0.29% up', '3m +0.89% up', '6m +1.80% up', '1y +3.66% up'], ['Change, longer', '3y +11.8% up', '5y +21.4% up', '10y +54.5% up', '20y +240% up']], 'the change over eight periods');
+  t.eq([f.go.text, f.go.href, /a fund that holds gold/.test(f.go.title)], ['Trade GLD', 'trade?s=GLD', true], 'a button for the fund on the paper desk that holds gold');
+  t.near(f.avg, 2805, 1e-9, 'the ten-year average');
+  t.ok(f.cells.every(function (c) { return c.title.length > 30; }) && f.moves.every(function (m) { return m.title.length > 30; }), 'every cell explains itself');
+});
+
+test('other units, a missing month, a missing commodity', function (t) {
+  var file = made(), f = C.facts(file, 'OANDA:XCUUSD');
+  t.eq([f.price, f.head.n, f.head.s, f.go], ['$11,023', 'per tonne', '= $5.00 per lb \u00b7 not a live price', null], 'copper: the World Bank prices a tonne, the chart a pound, so the cell gives both; no fund holds it, so no button');
+  f = C.facts(file, 'OANDA:WHEATUSD');
+  t.eq([f.price, f.head.n, f.head.s], ['$220.5', 'per tonne', '= $6.00 per bushel \u00b7 not a live price'], 'wheat: a tonne, and a bushel as on the chart');
+  f = C.facts(file, 'OANDA:NATGASUSD');
+  t.eq([f.price, f.head.n, cells(f)[2], moves(f)[0]], ['$2.94', 'per MMBtu', ['Record month', F.dash, '', ''], ['Change', '1m 0.00%', '3m 0.00%', '6m 0.00%', '1y 0.00%']], 'a price that never moves shows no change; without a record in the file, a dash');
+  f = C.facts(file, 'XAGUSD');
+  t.eq([f.month, f.head.fresh, f.price, f.go.text], ['2026-10', 'Oct 2026', '$40.00', 'Trade SLV'], 'a commodity without a price for the newest month is shown as of its last one');
+  t.eq([C.facts(file, 'TVC:USOIL'), C.facts(file, 'FX:EURUSD'), C.facts({}, 'XAUUSD'), C.facts(null, 'XAUUSD')], [null, null, null, null], 'a commodity the file has no price for, a name that is none, or a file that is not one: nothing to show');
+});
+
+async function shown(d) {        // waits until the cells have their figures, show one line of text, or are hidden
+  await wait(60);
+  for (var k = 0; k < 100 && !d.getElementById('cf').hidden && d.getElementById('cf-px') && d.getElementById('cf-px').textContent === F.dash; k++) await wait(50);
+}
+async function chart(query) {
+  var w = await Pages.open('/_dev/chart?mock=1' + query);
+  await shown(w.document);
+  return w;
+}
+
+test('on the Chart page', async function (t) {
+  var w = await chart('&t=OANDA:XAUUSD'), d = w.document, K = w.HuatCommodity, main = d.querySelector('main');
+  function id(x) { return d.getElementById(x); }
+  function kind() { return id('cf').getAttribute('data-kind'); }
+  async function submit(name) { id('sym').value = name; id('f').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await shown(d); }
+  function drawn() {
+    return Array.prototype.map.call(d.querySelectorAll('#cf-cards .card:not(.cf-id):not(.cf-moves)'), function (c) {
+      var small = c.querySelector('.v small');
+      return [c.querySelector('.k').textContent, c.querySelector('.v').firstChild.textContent, small ? small.textContent : '', c.querySelector('.s').textContent.trim()];
+    });
+  }
+  function periods() {
+    return Array.prototype.map.call(d.querySelectorAll('#cf-cards .cf-moves'), function (m) {
+      return [m.querySelector('.k').textContent].concat(Array.prototype.map.call(m.querySelectorAll('.cf-row > div'), function (x) { var b = x.querySelector('b'); return [x.querySelector('span').textContent, b.textContent, b.className].join(' ').trim(); }));
+    });
+  }
+  function cut() {
+    return Array.prototype.filter.call(d.querySelectorAll('#cf-cards .k, #cf-cards .v, #cf-cards .s, #cf-cards .cf-what, #cf-cards .cf-fig, #cf-cards .cf-row b'), function (e) { return e.scrollWidth > e.clientWidth; }).map(function (e) { return e.textContent; });
+  }
+  var file = await (await fetch('/_dev/data/commodities.json')).json(), f = K.facts(file, 'OANDA:XAUUSD'), go = id('cf-go'), credit = id('cf-credit');
+  t.ok(f && file.months.length === 241 && Object.keys(file.series).length >= 12 && /^\d{4}-\d\d$/.test(f.month), 'the file of the last build holds twenty years of monthly prices for the commodities people chart');
+  t.eq([id('cf').hidden, kind(), id('cf-name').textContent, id('cf-tag').textContent, id('cf-age').textContent, id('cf-px').textContent, id('cf-sub').textContent],
+    [false, 'commodity', 'Gold', 'monthly average', f.head.fresh, f.price + ' per troy oz', 'a month\u2019s average, not a live price'], 'the first cell names the commodity and gives the latest month\u2019s average, marked as not live');
+  t.eq([credit.textContent, credit.getAttribute('href'), credit.getAttribute('target'), !!id('cf-sim'), parseFloat(w.getComputedStyle(credit).fontSize) >= 14],
+    ['World Bank', 'https://www.worldbank.org/en/research/commodity-markets', '_blank', false, true], 'the World Bank is named beside the figure, with a link to its commodity page');
+  t.eq([drawn(), periods()], [cells(f), moves(f)], 'four cells and two with the changes, as worked out from the file, the changes in their colours');
+  t.eq([go.hidden, go.textContent, go.getAttribute('href')], [false, 'Trade GLD', 'trade?s=GLD&mock=1'], 'a button ends the row: the fund that holds gold, on the Trade page');
+  t.ok(Array.prototype.every.call(d.querySelectorAll('#cf-cards .card'), function (c) { return c.title.length > 30; }), 'every cell explains itself on hover');
+  t.ok(!/NaN|Infinity|undefined|null/.test(id('cf').textContent) && id('cf').textContent.indexOf(F.dash) < 0, 'no broken or missing numbers');
+  w.frameElement.style.width = '1920px'; w.dispatchEvent(new w.Event('resize'));
+  if (d.fonts && d.fonts.ready) await d.fonts.ready;
+  await wait(300);
+  var all = d.querySelectorAll('#cf-cards .card');
+  t.eq([all.length, Array.prototype.every.call(all, function (c) { return c.offsetHeight === 50 && c.offsetTop === all[0].offsetTop; }), main.style.getPropertyValue('--cf-h'), cut(), go.getBoundingClientRect().right <= d.querySelector('.ch-top').getBoundingClientRect().right + 1],
+    [7, true, '0px', [], true], 'on a wide screen: seven cells and the button in one row beside the boxes, and no text cut off');
+  var others = ['OANDA:XAGUSD', 'OANDA:XPTUSD', 'OANDA:XCUUSD', 'OANDA:NATGASUSD', 'OANDA:WHEATUSD', 'TVC:USOIL', 'TVC:UKOIL'], bad = [];
+  for (var i = 0; i < others.length; i++) {
+    await submit(others[i]); await wait(80);
+    if (kind() !== 'commodity' || cut().length || main.style.getPropertyValue('--cf-h') !== '0px' || id('cf').textContent.indexOf(F.dash) >= 0) bad.push([others[i], kind(), cut(), main.style.getPropertyValue('--cf-h')]);
+  }
+  t.eq(bad, [], 'the same for the other commodities of the home page: all there, one row, nothing cut');
+  t.eq([id('cf-name').textContent, go.hidden], ['Crude oil, Brent', true], 'no fund on the desk holds oil itself, so it gets no button');
+  w.HuatTapeShow('COINBASE:BTCUSD'); await shown(d);
+  t.eq([kind(), id('cf-name').textContent], ['coin', 'Bitcoin'], 'a coin clicked in the price tape takes the cells over');
+  await submit('comex:si1!');
+  t.eq([kind(), id('cf-name').textContent, go.hidden, go.textContent], ['commodity', 'Silver', false, 'Trade SLV'], 'a futures contract takes them back, with its button');
+  await submit('fx:eurusd');
+  t.eq([kind(), id('cf-name').textContent, go.hidden], ['currency', 'EUR/USD', true], 'then a currency pair');
+  await submit('OANDA:XPDUSD');
+  t.eq([id('cf').hidden, main.style.getPropertyValue('--cf-h')], [true, '0px'], 'palladium has no World Bank price: no cells, and the chart has its height back');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
+
+test('a file that cannot be read', async function (t) {
+  var w = await chart('&t=NASDAQ:NVDA'), d = w.document, real = w.fetch;
+  function id(x) { return d.getElementById(x); }
+  async function submit(name) { id('sym').value = name; id('f').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await shown(d); }
+  w.fetch = function (url) { return /commodities\.json/.test(String(url)) ? Promise.reject(new Error('offline')) : real.apply(w, arguments); };
+  try {
+    await submit('TVC:USOIL');
+    t.eq([id('cf').hidden, id('cf').getAttribute('data-kind'), id('cf-cards').hidden, /commodity figures could not be loaded/.test(id('cf-msg').textContent), id('cf-go').hidden], [false, 'commodity', true, true, true], 'one line says so');
+  } finally { w.fetch = real; }
+  await submit('TVC:USOIL');
+  t.eq([id('cf-cards').hidden, id('cf-name').textContent, id('cf-px').textContent !== F.dash], [false, 'Crude oil, WTI', true], 'and pressing Show again loads it');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
+</script>
+</html>

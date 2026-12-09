@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Stock index facts on the Chart page</title>
+<link rel="stylesheet" href="/_src/style.css">
+<style>body { padding: 16px; font-family: ui-monospace, Consolas, monospace; }</style>
+<h1>Stock index facts on the Chart page</h1>
+<pre id="out">running&hellip;</pre>
+<script src="harness.js"></script>
+<script src="pages.js"></script>
+<script src="/_src/ui.js"></script>
+<script src="/_src/facts.js"></script>
+<script src="/_src/stockindex.js"></script>
+<script>
+// stockindex.js asks nobody anything: the facts are written out in it, and the opening hours come from the clock.
+// The first tests give it fixed moments; the last drives the real Chart page at whatever time it is.
+window.TEST_LIMIT = 40000;
+var X = window.HuatIndex, wait = Pages.wait;
+function cells(f) { return f.cells.map(function (c) { return [c.k, c.v, c.s]; }); }
+
+test('which names are indices', function (t) {
+  function all(list) { return list.map(X.nameOf); }
+  t.eq(all(['FOREXCOM:SPXUSD', 'SP:SPX', 'FOREXCOM:NSXUSD', 'NASDAQ:NDX', 'FOREXCOM:DJI', 'OANDA:US2000USD', 'FOREXCOM:UKXGBP', 'FOREXCOM:GRXEUR', 'XETR:DAX', 'FOREXCOM:JPXJPY', 'FOREXCOM:HKXHKD', 'OANDA:EU50EUR', 'OANDA:CN50USD', 'OANDA:SG30SGD', 'OANDA:AU200AUD', 'CAPITALCOM:VIX', ' cboe:vix ']),
+    ['S&P 500', 'S&P 500', 'Nasdaq 100', 'Nasdaq 100', 'Dow Jones Industrial Average', 'Russell 2000', 'FTSE 100', 'DAX', 'DAX', 'Nikkei 225', 'Hang Seng', 'Euro Stoxx 50', 'FTSE China A50', 'Singapore 30', 'S&P/ASX 200', 'VIX', 'VIX'],
+    'the indices of the home page under their broker\u2019s names, and under the names of the indices themselves');
+  var not = ['DAX', 'AMEX:DAX', 'AMEX:SPY', 'NASDAQ:QQQ', 'FX:EURUSD', 'OANDA:XAUUSD', 'COINBASE:BTCUSD', 'CAPITALCOM:DXY', 'A:B:C', '', null, undefined, '<b>'];
+  t.eq(all(not), not.map(function () { return ''; }), 'a fund (DAX alone is one on the paper desk), a currency, a commodity, a coin and nonsense are not');
+});
+
+test('what the cells say, and whether the exchange is open', function (t) {
+  function at(name, y, mo, d, h, mi) { var f = X.facts(name, Date.UTC(y, mo - 1, d, h, mi)); return f.head.v + ', ' + f.head.n; }
+  var f = X.facts('FOREXCOM:SPXUSD', Date.UTC(2026, 11, 8, 15, 0));
+  t.eq([f.name, f.head.name, f.head.tag, f.head.v, f.head.n, f.head.s, f.head.credit], ['S&P 500', 'S&P 500', 'US stock index', 'Open', 'closes in 6h 0m', 'New York \u00b7 09:30 to 16:00 there', undefined],
+    'Tuesday 8 December 2026, 15:00 UTC is 10:00 in New York: open for six more hours; nobody\u2019s data, so no source is named');
+  t.eq(cells(f), [['Holds', '500', 'large US companies'], ['Weighted by', 'Market value', 'shares free to trade'], ['Since', '1957', 'S&P Dow Jones Indices'], ['Fund on the desk', 'SPY', 'follows this index']], 'what it holds, how it is weighted, since when and by whom, and the fund that follows it');
+  t.eq([f.go.text, f.go.href, /a fund that follows the S&P 500/.test(f.go.title)], ['Trade SPY', 'trade?s=SPY', true], 'with a button for that fund');
+  t.ok(f.cells.every(function (c) { return c.title.length > 30; }) && /holidays are not counted/.test(f.head.title) && /no index levels/.test(f.head.title), 'every cell explains itself, and the first says what it leaves out');
+  t.eq([at('SPX', 2026, 12, 8, 22, 0), at('SPX', 2026, 12, 11, 22, 0), at('SPX', 2026, 12, 12, 12, 0), at('SPX', 2026, 12, 8, 14, 0), at('SPX', 2026, 7, 7, 14, 0)],
+    ['Closed, opens in 16h 30m', 'Closed, opens in 2d 16h', 'Closed, opens in 2d 2h', 'Closed, opens in 30m', 'Open, closes in 6h 0m'],
+    'after the close: the next morning, or Monday after a Friday or on a Saturday; before the opening; and in summer, when New York is an hour nearer');
+  t.eq([at('FOREXCOM:JPXJPY', 2026, 12, 8, 1, 0), at('FOREXCOM:JPXJPY', 2026, 12, 8, 3, 0), at('FOREXCOM:JPXJPY', 2026, 12, 8, 5, 0), at('FOREXCOM:JPXJPY', 2026, 12, 8, 7, 0)],
+    ['Open, pauses in 1h 30m', 'Break, reopens in 30m', 'Open, closes in 1h 30m', 'Closed, opens in 17h 0m'], 'Tokyo stops for lunch: open, break, open, closed');
+  t.eq([at('FOREXCOM:UKXGBP', 2026, 12, 8, 7, 30), at('OANDA:AU200AUD', 2026, 12, 8, 1, 0)], ['Closed, opens in 30m', 'Open, closes in 4h 0m'], 'London before its opening, Sydney in its summer afternoon');
+  f = X.facts('FOREXCOM:JPXJPY', Date.UTC(2026, 11, 8, 1, 0));
+  t.eq([f.head.s, cells(f), f.go], ['Tokyo \u00b7 09:00 to 11:30 and 12:30 to 15:30 there', [['Holds', '225', 'large Japanese companies'], ['Weighted by', 'Share price', 'not company size'], ['Since', '1950', 'Nikkei']], null],
+    'an index without a fund on the desk: three cells and no button');
+  f = X.facts('CAPITALCOM:VIX', Date.UTC(2026, 11, 8, 15, 0));
+  t.eq([f.head.tag, cells(f).map(function (c) { return c[0]; }), f.go], ['volatility index', ['Measures', 'Read as', 'Since'], null], 'the VIX is no basket of shares: its cells say what it measures and how to read it');
+  t.eq([X.facts('AMEX:SPY'), X.facts('DAX'), X.facts('')], [null, null, null], 'a name that is no index: nothing to show');
+});
+
+test('on the Chart page', async function (t) {
+  var w = await Pages.open('/_dev/chart?mock=1&t=FOREXCOM:SPXUSD'), d = w.document, K = w.HuatIndex, main = d.querySelector('main');
+  await wait(200);
+  function id(x) { return d.getElementById(x); }
+  function kind() { return id('cf').getAttribute('data-kind'); }
+  async function submit(name) { id('sym').value = name; id('f').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); await wait(150); }
+  function drawn() { return Array.prototype.map.call(d.querySelectorAll('#cf-cards .card:not(.cf-id)'), function (c) { return [c.querySelector('.k').textContent, c.querySelector('.v').textContent, c.querySelector('.s').textContent.trim()]; }); }
+  function cut() {
+    return Array.prototype.filter.call(d.querySelectorAll('#cf-cards .k, #cf-cards .v, #cf-cards .s, #cf-cards .cf-what, #cf-cards .cf-fig'), function (e) { return e.scrollWidth > e.clientWidth; }).map(function (e) { return e.textContent; });
+  }
+  var f = K.facts('FOREXCOM:SPXUSD'), go = id('cf-go');
+  t.eq([id('cf').hidden, kind(), id('cf-name').textContent, id('cf-tag').textContent, id('cf-sub').textContent, !!id('cf-credit'), !!id('cf-sim')], [false, 'index', 'S&P 500', 'US stock index', f.head.s, false, false],
+    'the first cell names the index and its exchange\u2019s hours; no source is named, because nobody\u2019s figures are shown');
+  t.ok(/^(Open (closes|pauses) in|Closed opens in|Break reopens in) (\d+d \d+h|\d+h \d+m|\d+m)$/.test(id('cf-px').textContent), 'with whether the exchange is open now, and for how long: ' + id('cf-px').textContent);
+  t.eq(drawn(), cells(f), 'four cells with the facts, and no cells of changes');
+  t.eq([go.hidden, go.textContent, go.getAttribute('href')], [false, 'Trade SPY', 'trade?s=SPY&mock=1'], 'a button ends the row: the fund that follows the index, on the Trade page');
+  t.ok(Array.prototype.every.call(d.querySelectorAll('#cf-cards .card'), function (c) { return c.title.length > 30; }), 'every cell explains itself on hover');
+  w.frameElement.style.width = '1920px'; w.dispatchEvent(new w.Event('resize'));
+  if (d.fonts && d.fonts.ready) await d.fonts.ready;
+  await wait(300);
+  var all = d.querySelectorAll('#cf-cards .card');
+  t.eq([all.length, Array.prototype.every.call(all, function (c) { return c.offsetHeight === 50 && c.offsetTop === all[0].offsetTop; }), main.style.getPropertyValue('--cf-h'), cut(), go.getBoundingClientRect().right <= d.querySelector('.ch-top').getBoundingClientRect().right + 1],
+    [5, true, '0px', [], true], 'on a wide screen: five cells and the button in one row beside the boxes, and no text cut off');
+  var others = ['FOREXCOM:NSXUSD', 'FOREXCOM:DJI', 'FOREXCOM:UKXGBP', 'FOREXCOM:GRXEUR', 'FOREXCOM:JPXJPY', 'FOREXCOM:HKXHKD', 'OANDA:US2000USD', 'OANDA:EU50EUR', 'OANDA:CN50USD', 'OANDA:SG30SGD', 'OANDA:AU200AUD', 'CAPITALCOM:VIX'], bad = [];
+  for (var i = 0; i < others.length; i++) {
+    await submit(others[i]);
+    if (kind() !== 'index' || id('cf-name').textContent !== K.nameOf(others[i]) || cut().length || main.style.getPropertyValue('--cf-h') !== '0px') bad.push([others[i], kind(), cut(), main.style.getPropertyValue('--cf-h')]);
+  }
+  t.eq(bad, [], 'the same for the other indices of the home page: all there, one row, nothing cut');
+  t.eq([id('cf-name').textContent, go.hidden], ['VIX', true], 'the VIX has no fund on the desk, so it gets no button');
+  await submit('CAPITALCOM:DXY'); await wait(400);
+  t.eq([kind(), id('cf-name').textContent], ['currency', 'US dollar index'], 'the dollar index belongs to the currency cells');
+  w.HuatTapeShow('COINBASE:BTCUSD'); await wait(400);
+  t.eq([kind(), id('cf-name').textContent], ['coin', 'Bitcoin'], 'a coin clicked in the price tape takes the cells over');
+  await submit('nasdaq:ndx');
+  t.eq([kind(), id('cf-name').textContent, go.textContent, go.hidden], ['index', 'Nasdaq 100', 'Trade QQQ', false], 'an index takes them back, with its button');
+  await submit('amex:spy');
+  t.eq([id('cf').hidden, main.style.getPropertyValue('--cf-h')], [true, '0px'], 'the fund itself has no cells yet, and the chart has its height back');
+  t.eq(Pages.errors, [], 'no script errors on the page');
+});
+</script>
+</html>

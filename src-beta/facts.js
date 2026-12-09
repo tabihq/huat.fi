@@ -1,7 +1,9 @@
 // The facts cells on the Price chart page: a row of small cells beside the Ticker and Compare boxes that says what
 // is being charted. coin.js fills it for a coin (market figures from CoinGecko), company.js for a company (key
-// figures from its filings with the SEC) and currency.js for a pair of currencies (the ECB's reference rates). This
-// file only draws what they hand over, and tells the chart how much height the row takes.
+// figures from its filings with the SEC), currency.js for a pair of currencies (the ECB's reference rates),
+// commodity.js for a commodity (the World Bank's monthly prices) and stockindex.js for a stock index (what it is,
+// and whether its exchange is open). This file only draws what they hand over, and tells the chart how much height
+// the row takes.
 //
 //   HuatFacts.show('coin', { head: {...}, cells: [...], moves: {...} })   draws the cells (see head, cell and periods below)
 //   HuatFacts.show('coin', { message: 'One line of text' })               one line of text in place of the cells
@@ -9,7 +11,7 @@
 //   HuatFacts.fit()                                                       tells the chart how much height the row takes now
 (function () {
   'use strict';
-  var owner = '';             // who filled the cells last: 'coin', 'company', 'currency', or '' while they are hidden
+  var owner = '';             // who filled the cells last: 'coin', 'company', 'currency', 'commodity', 'index', or '' while they are hidden
   var BLANK = String.fromCharCode(160);   // a space that keeps an empty line as tall as a full one
   function $(id) { return document.getElementById(id); }
   function h(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; }
