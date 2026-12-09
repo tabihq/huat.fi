@@ -26,7 +26,41 @@
 
   function mockQ(first) { return M.mock ? (first ? '?mock=1' : '&mock=1') : ''; }
   function tradeLink(sym, side, qty) { return 'trade?s=' + encodeURIComponent(sym) + (side ? '&side=' + side : '') + (qty ? '&qty=' + qty : '') + mockQ(false); }
-  function value() { return P.value(s.quotes); }
+  var X = window.HuatPerps && P.perps ? window.HuatPerps : null;      // the perps feed; without it perps are valued at their entry
+  var pq = {};                                                         // the latest perp quotes, by coin
+  function value() { return P.value(s.quotes, pq); }
+  // Perp positions, under the holdings: the same account, counted in the figures at the top.
+  function drawPerps(v) {
+    var box = $('pf-perps'), pv = v.perps, st = P.perps ? P.perps.state() : null;
+    if (!box || !pv || !st) return;
+    var show = pv.rows.length > 0 || st.orders.length > 0 || st.fills.length > 0;
+    box.hidden = !show;
+    if (!show) { box.textContent = ''; return; }
+    var help = P.perps.RULES.text, dash = String.fromCharCode(8211);
+    function dpOf(sym) { var c = X ? X.find(sym) : null, i = M.find(sym); return Math.max(c ? c.priceDp : 2, i && i.cls === 'crypto' ? i.priceDp : 0); }
+    var heads = [['Contract', ''], ['Side', ''], ['Size', ''], ['Leverage', help[1]], ['Entry', ''], ['Mark', help[5]], ['Liq. price', help[3]], ['Margin', help[2]], ['Result', ''], ['Funding', help[4]]];
+    var table = el('table', { class: 'dk-table' },
+      el('thead', null, el('tr', null, heads.map(function (h, k) { return el('th', { scope: 'col', class: k < 2 ? 'l' : '', text: h[0], title: h[1] || null }); }))),
+      el('tbody', null, pv.rows.map(function (r) {
+        return el('tr', null,
+          el('td', { class: 'l' }, el('a', { class: 'dk-tk dk-link', href: 'trade?m=perps&s=' + encodeURIComponent(r.sym) + mockQ(false), text: r.sym, title: 'Open ' + r.sym + ' on the Trade page, in Perps mode' })),
+          el('td', { class: 'l ' + (r.side === 'long' ? 'up' : 'down'), text: r.side === 'long' ? 'Long' : 'Short' }), el('td', { text: F.qty(Math.abs(r.qty)) }), el('td', { text: r.lev + 'x' }),
+          el('td', { text: F.price(r.entry, dpOf(r.sym)) }), el('td', { text: r.stale ? dash : F.price(r.mark, dpOf(r.sym)) }), el('td', { class: 'down', text: F.price(r.liq, dpOf(r.sym)) }),
+          el('td', { text: F.money(r.margin) }), el('td', { class: U.tone(r.pnl), text: r.stale ? dash : F.signed(r.pnl) + ' (' + F.pct(r.pnlPct) + ')' }),
+          el('td', { class: r.funding > 0.004 ? 'down' : r.funding < -0.004 ? 'up' : '', text: F.money(r.funding), title: 'Funding paid so far. A figure below zero was received.' }));
+      })));
+    var sum = 'Margin set aside ' + F.money(pv.margin) + (pv.reserved ? ', held back for ' + st.orders.length + ' waiting order' + (st.orders.length === 1 ? '' : 's') + ' ' + F.money(pv.reserved) : '') +
+      '. Closed positions so far: result ' + F.signed(pv.realized) + ', fees ' + F.money(pv.fees) + ', funding paid ' + F.money(pv.funding) + '. All of it is in the figures at the top; the line chart and the day figure count spot trades only.';
+    box.replaceChildren(el('h3', { text: 'Perps' }), pv.rows.length ? table : el('p', { class: 'dk-empty', text: 'No open perp positions.' }), el('p', { class: 'note', text: sum }));
+  }
+  function watchPerps() {
+    if (!X) return;
+    var st = P.perps.state(), syms = Object.keys(st.positions).sort();
+    if (syms.join(',') === s.pwatched) return;
+    s.pwatched = syms.join(',');
+    if (s.stopPerps) s.stopPerps();
+    s.stopPerps = syms.length ? X.watch(syms, function (q) { pq[q.sym] = q; onQuote(null); }) : null;
+  }
   function pdp(sym) { var i = M.find(sym); return i ? i.priceDp : 2; }
 
   // ---------------------------------------------------------------- figures at the top
@@ -374,12 +408,12 @@
 
   // ---------------------------------------------------------------- putting it together
   function onQuote(q) {
-    s.quotes[q.sym] = q;
+    if (q) s.quotes[q.sym] = q;
     if (s.tick) return;
     s.tick = setTimeout(function () {         // several quotes arrive together: one redraw for all of them
       s.tick = null;
       var v = value();
-      drawKpis(v); fillHoldings(v);
+      drawKpis(v); fillHoldings(v); drawPerps(v);
       if (Date.now() - s.donutAt > 5000) drawAllocation(v);
     }, 50);
   }
@@ -391,12 +425,12 @@
     s.stopWatch = syms.length ? M.watch(syms, onQuote) : null;
   }
   function drawAll() {
-    var a = P.account(), v = value(), isNew = !a.fills.length && !a.orders.length && !a.base;
+    var a = P.account(), v = value(), isNew = !a.fills.length && !a.orders.length && !a.base && !(P.perps && P.perps.state().fills.length);
     $('pf-first').hidden = !isNew;
     setText($('pf-first-cash'), F.money(a.startCash, 0));
     $('pf-unsaved').hidden = P.persistent;
     $('pf-token-note').hidden = !v.rows.some(function (r) { return r.cls !== 'crypto'; });
-    drawKpis(v); drawHoldings(); drawAllocation(v); drawActivity(); fillTargets(); drawLine();
+    drawKpis(v); drawHoldings(); drawPerps(v); drawAllocation(v); drawActivity(); fillTargets(); drawLine();
   }
   function start() {
     U.sourceTag($('pf-src'));
@@ -411,8 +445,9 @@
     P.on(function (account, ev) {
       if (ev.type === 'fill' && ev.fill.how === 'history') U.toast((ev.fill.side === 'buy' ? 'Bought ' : 'Sold ') + F.qty(ev.fill.qty) + ' ' + ev.fill.sym + ' at ' + F.money(ev.fill.price, pdp(ev.fill.sym)) + ' (from price history).', 'ok');
       if (ev.type === 'reset' && ev.note) U.toast(ev.note, 'bad');
+      if (ev.type === 'perp' && ev.kind === 'note') U.toast(ev.text, ev.text.indexOf('Liquidated') === 0 ? 'bad' : '');
       if (ev.type === 'closeout') U.toast('Positions were closed for you: the account was worth less than 25% of their size. "How this works" explains the rule.', 'bad');
-      watch(); drawAll();
+      watch(); watchPerps(); drawAll();
       if (ev.type !== 'targets' && ev.type !== 'order' && ev.type !== 'cancel') {
         clearTimeout(s.histTimer);
         s.histTimer = setTimeout(loadHistory, 300);
@@ -420,7 +455,8 @@
     });
     drawAll();
     P.attach();
-    watch();
+    if (X) P.perps.attach(X);
+    watch(); watchPerps();
     var held = Object.keys(P.account().positions);
     var first = held.length ? M.quotes(held).then(function (qs) { Object.keys(qs).forEach(function (k) { s.quotes[k] = qs[k]; }); drawAll(); }, function () { /* the watch keeps trying */ }) : Promise.resolve();
     first.then(function () { document.documentElement.dataset.ready = '1'; return loadHistory(); }).then(function () { document.documentElement.dataset.history = '1'; });

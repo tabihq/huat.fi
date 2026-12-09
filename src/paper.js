@@ -44,6 +44,38 @@
 //   HuatPaper.setTargets({ stock, etf, crypto, cash })   { ok, error }; percentages that add up to 100
 //   HuatPaper.reset(startCash)    wipes the account and starts a new one
 //   HuatPaper.exportText()        the account as text, for a backup      HuatPaper.importText(text) -> { ok, error }
+//
+//   PERPETUAL FUTURES (HuatPaper.perps): play-money positions on perp contracts, in the same account.
+//   They are kept beside the account under the storage key with '.perps' added, and carry the account's id. The account's
+//   own text is never changed by them, so a page that knows nothing about perps (an older copy of this file) reads and
+//   writes the account as before and simply does not count them. A perps part with another account's id is ignored.
+//   HuatPaper.perps.RULES         { maxLev, feeNow, feeRested, maxOrders, text: [sentences for the pages to show] }
+//   HuatPaper.perps.math          { margin(qty, price, lev), liq(qty, entry, lev), pnl(qty, entry, price),
+//                                   funding(qty, rate, index, ms), fee(qty, price, rested) }; qty is below zero for a short.
+//                                 funding() above zero means the position pays.
+//   HuatPaper.perps.state()       a copy: { v: 1, acct, positions: { SYM: { qty, entry, lev, margin, funding, opened, ft } },
+//                                   orders: [{ id, sym, side, qty, limit, lev, reserve, placed }],
+//                                   fills: [{ id, sym, side, qty, price, time, fee, pnl, lev, how }], notes: [{ time, text }],
+//                                   realized, fees, funding, checked }
+//       how: 'live' | 'history' (a waiting order judged on spot candles) | 'liquidated' | 'liquidated-away'
+//       ft is the time up to which funding has been counted. funding is what was paid (below zero: received).
+//   PerpQuote { sym, bid, ask, mark, index, rate, tradable }: sym is the coin (BTC), rate the funding rate as a fraction
+//       per hour (above zero: longs pay). HuatPerps hands these out.
+//   HuatPaper.perps.avail()       the money free to become margin
+//   HuatPaper.perps.check(draft, quote)   { ok, errors, warnings, est: { price, notional, margin, fee, lev, liq, opens,
+//                                   closes, pnl, qtyAfter, entryAfter, fundingHour, movePct } }; no side effects.
+//       draft = { sym, side: 'buy'|'sell', type: 'market'|'limit', qty, limit, lev }. On an open position its leverage is used.
+//   HuatPaper.perps.place(draft, quote)   { ok, order, fills, errors } at once (the page passes the feed's latest quote)
+//   HuatPaper.perps.close(sym, quote)     closes the whole position at the market
+//   HuatPaper.perps.cancel(id)    { ok, error }
+//   HuatPaper.perps.onQuote(quote)        Fill[]: liquidation, waiting orders and funding against a live quote
+//   HuatPaper.perps.catchUp()     Promise<{ fills, notes }>: judges the time away on spot candles
+//   HuatPaper.perps.attach(feed)  once per page: catches up, then follows the feed (feed.watch(syms, fn)); returns stop
+//   HuatPaper.value(quotes, perpQuotes) also gives perps: { rows: [{ sym, side, qty, lev, entry, mark, index, liq, margin,
+//       value, pnl, pnlPct, funding, rate, stale }], margin, reserved, unrealized, realized, fees, funding, cash, avail }
+//       and counts them: nav has the perps' results and unrealized result in it, cash is what is left after margin was
+//       set aside, and byClass.crypto holds the margin and the unrealized result. dayPnl does not count perps.
+//       Events: on(fn) gets { type: 'perp', kind: 'fill' | 'order' | 'cancel' | 'note', fill, order, text }.
 //   HuatPaper._use({ storage, market, now, locks })   tests only: swaps what the engine stands on and loads the account again
 //   HuatPaper._make(deps)         tests only: a second, separate engine (a second "tab"); it has _storage(key) to hand it a storage event
 //
@@ -220,6 +252,69 @@
     } };
   }
 
+  // ---- perpetual futures: the rules and the sums, in one place ----
+  var PERP = Object.freeze({
+    maxLev: 50, feeNow: 0.0005, feeRested: 0.0002, maxOrders: 20, maxFills: 500, maxNotes: 30, away: 90000, every: 60000, maxRate: 0.005,
+    text: Object.freeze([
+      'A perpetual future (perp) is a contract that follows a coin\'s price and never expires. You never hold the coin: you gain or lose the price change on the size you chose.',
+      'Leverage is how many times larger the position is than the money you put down for it: at 10x, $1,000 controls $10,000 of the coin. You pick 1x to 50x for each position.',
+      'Margin is the money set aside from your cash to back one position: its value divided by its leverage. It comes back, plus the profit or minus the loss, when the position is closed.',
+      'The liquidation price is where the position is closed for you: when the loss has used up half of its margin. The other half goes back to your cash. A position can never lose more than its margin.',
+      'Funding is a small payment between longs and shorts, counted every minute you hold a position: when the rate is above zero longs pay shorts, below zero shorts pay longs. It keeps the perp\'s price near the coin\'s price.',
+      'Profit, loss and liquidation use the mark price, a smoothed price that a single odd trade cannot move.',
+      'A market order fills at once, a buy at the ask and a sell at the bid. A limit order waits until the other side reaches its price.',
+      'Assumed fee: 0.05% of the order\'s value when it fills at once and 0.02% when it waited first. This is this desk\'s assumption, not Kraken\'s price list. Nothing is charged on a liquidation.',
+      'While this page is closed nothing is matched. On your next visit, liquidations and waiting orders are judged on the coin\'s ordinary (spot) price history, and funding for the time away is estimated at the rate on your return.'
+    ])
+  });
+  function perpMargin(qty, price, lev) { return r2(Math.abs(qty) * price / lev); }
+  // Half of the margin is the least a position must keep, so it ends when the price has gone 1 / (2 x leverage) against it.
+  function perpLiq(qty, entry, lev) { return entry * (qty > 0 ? 1 - 1 / (2 * lev) : 1 + 1 / (2 * lev)); }
+  function perpPnl(qty, entry, price) { return r2(qty * (price - entry)); }
+  function perpFunding(qty, rate, index, ms) { return qty * Math.max(-PERP.maxRate, Math.min(PERP.maxRate, rate)) * index * ms / 3600000; }
+  function perpFee(qty, price, rested) { return r2(Math.abs(qty) * price * (rested ? PERP.feeRested : PERP.feeNow)); }
+  function isLev(x) { return num(x, 1, PERP.maxLev) && Math.floor(x) === x; }
+  function signedQty(x) { return num(x, 1e-9, 1e12) || num(x, -1e12, -1e-9); }
+  function perpAny(p) { return !!p && (p.orders.length > 0 || Object.keys(p.positions).length > 0); }
+  function perpEmpty(p) { return !perpAny(p) && !p.fills.length && !p.notes.length; }
+  // Rebuilds a stored or imported perps part field by field. Anything odd, or another account's id, gives null.
+  function cleanPerps(p, id) {
+    if (!p || typeof p !== 'object' || Array.isArray(p) || p.v !== 1 || p.acct !== id) return null;
+    if (!num(p.realized, -1e12, 1e12) || !num(p.fees, 0, 1e12) || !num(p.funding, -1e12, 1e12) || !isTime(p.checked)) return null;
+    if (!p.positions || typeof p.positions !== 'object' || Array.isArray(p.positions)) return null;
+    if (!Array.isArray(p.orders) || !Array.isArray(p.fills) || !Array.isArray(p.notes)) return null;
+    if (p.orders.length > PERP.maxOrders || p.fills.length > PERP.maxFills + 50 || p.notes.length > PERP.maxNotes + 30) return null;
+    var out = { v: 1, acct: id, positions: {}, orders: [], fills: [], notes: [], realized: r2(p.realized), fees: r2(p.fees), funding: rq(p.funding), checked: p.checked };
+    var keys = Object.keys(p.positions), i, x, seen = {};
+    if (keys.length > 100) return null;
+    for (i = 0; i < keys.length; i++) {
+      x = p.positions[keys[i]];
+      if (!SYM.test(keys[i]) || !x || typeof x !== 'object' || !signedQty(x.qty) || !pos(x.entry) || !isLev(x.lev)) return null;
+      if (!num(x.margin, 0, 1e12) || !num(x.funding, -1e12, 1e12) || !isTime(x.opened) || !isTime(x.ft)) return null;
+      out.positions[keys[i]] = { qty: rq(x.qty), entry: x.entry, lev: x.lev, margin: r2(x.margin), funding: rq(x.funding), opened: x.opened, ft: x.ft };
+    }
+    for (i = 0; i < p.orders.length; i++) {
+      x = p.orders[i];
+      if (!x || typeof x !== 'object' || !isId(x.id) || seen[x.id] || typeof x.sym !== 'string' || !SYM.test(x.sym) || !oneOf(x.side, ['buy', 'sell'])) return null;
+      if (!num(x.qty, 1e-9, 1e12) || !pos(x.limit) || !isLev(x.lev) || !num(x.reserve, 0, 1e12) || !isTime(x.placed)) return null;
+      seen[x.id] = 1;
+      out.orders.push({ id: x.id, sym: x.sym, side: x.side, qty: rq(x.qty), limit: x.limit, lev: x.lev, reserve: r2(x.reserve), placed: x.placed });
+    }
+    for (i = 0; i < p.fills.length; i++) {
+      x = p.fills[i];
+      if (!x || typeof x !== 'object' || !isId(x.id) || typeof x.sym !== 'string' || !SYM.test(x.sym) || !oneOf(x.side, ['buy', 'sell'])) return null;
+      if (!num(x.qty, 1e-9, 1e12) || !pos(x.price) || !isTime(x.time) || !num(x.fee, 0, 1e12) || !num(x.pnl, -1e12, 1e12) || !isLev(x.lev)) return null;
+      if (!oneOf(x.how, ['live', 'history', 'liquidated', 'liquidated-away'])) return null;
+      out.fills.push({ id: x.id, sym: x.sym, side: x.side, qty: rq(x.qty), price: x.price, time: x.time, fee: r2(x.fee), pnl: r2(x.pnl), lev: x.lev, how: x.how });
+    }
+    for (i = 0; i < p.notes.length; i++) {
+      x = p.notes[i];
+      if (!x || typeof x !== 'object' || !isTime(x.time) || typeof x.text !== 'string') return null;
+      out.notes.push({ time: x.time, text: x.text.slice(0, 300) });
+    }
+    return out;
+  }
+
   // ---- New York closing time, for day orders on stocks and funds ----
   var nyFmt = null;
   function nyParts(ms) {
@@ -254,6 +349,7 @@
     var acct = null, lastText = null, persistent = true, listeners = [], startNote = null, prevLast = {};
     var catching = null;
     var marks = {};                          // the latest quote seen for each symbol, in memory only
+    var perps = null, lastPerps = null, pmarks = {}, pcatching = null;   // the perps part, its stored text, the latest perp quotes
 
     function market() { return deps.market || window.HuatMarket || null; }
     function now() { return deps.now ? deps.now() : Date.now(); }
@@ -285,9 +381,40 @@
         persistent = true;
       } catch (e) { persistent = false; }
       lastText = text;
+      savePerps();
     }
     // Brings the account in memory in line with storage. Gives true when it changed.
     function reload() {
+      var a = reloadAcct(), b = reloadPerps();
+      return a || b;
+    }
+    function freshPerps() {
+      return { v: 1, acct: acct.id, positions: {}, orders: [], fills: [], notes: [], realized: 0, fees: 0, funding: 0, checked: now() };
+    }
+    function reloadPerps() {
+      if (perps && !persistent) return false;
+      var text = null, s = store(), c = null, had = perps;
+      try { text = s ? s.getItem(key() + '.perps') : null; } catch (e) { text = null; }
+      if (perps && perps.acct === acct.id && text === lastPerps) return false;
+      if (typeof text === 'string' && text.length <= MAX_TEXT) {
+        try { c = cleanPerps(JSON.parse(text), acct.id); } catch (e) { c = null; }
+      }
+      perps = c || freshPerps();
+      lastPerps = typeof text === 'string' ? text : null;
+      return !!c || (!!had && !perpEmpty(had));
+    }
+    // Written only once there is something to write, so an account without perps leaves no trace of them in storage.
+    function savePerps() {
+      if (!perps) return;
+      var text = JSON.stringify(perps), s = store();
+      if (text === lastPerps || (lastPerps === null && perpEmpty(perps))) return;
+      try {
+        if (!s) throw new Error('no storage');
+        s.setItem(key() + '.perps', text);
+      } catch (e) { persistent = false; }
+      lastPerps = text;
+    }
+    function reloadAcct() {
       if (acct && !persistent) return false;       // storage refused the last save: what is in memory is the truth
       var text = read();
       if (acct && text === lastText) return false;
@@ -333,6 +460,8 @@
         acct.fills = acct.fills.slice(cut);
         acct.base = { time: last, cash: st.cash, positions: st.positions };
       }
+      if (perps && perps.fills.length > PERP.maxFills) perps.fills = perps.fills.slice(perps.fills.length - PERP.maxFills);
+      if (perps && perps.notes.length > PERP.maxNotes) perps.notes = perps.notes.slice(perps.notes.length - PERP.maxNotes);
     }
 
     // Every change goes through here: re-read storage, change, save, tell the listeners.
@@ -382,15 +511,28 @@
     }
     // equity: cash plus longs minus shorts. gross: the size of all positions, long and short added up.
     function stand(a) {
-      var equity = a.cash, gross = 0;
+      var equity = a.cash + perpFree(), gross = 0;
       for (var s in a.positions) {
         var v = a.positions[s].qty * priceOf(a, s);
         equity += v; gross += Math.abs(v);
       }
       return { equity: r2(equity), gross: r2(gross) };
     }
+    // What perps have earned or cost so far, and what they hold back: margin of open positions and of waiting orders.
+    function perpCash() { return perps ? r2(perps.realized - perps.fees - perps.funding) : 0; }
+    function perpMargins() {
+      var sum = 0;
+      if (perps) for (var s in perps.positions) sum += perps.positions[s].margin;
+      return r2(sum);
+    }
+    function perpReserved(exceptId) {
+      var sum = 0;
+      if (perps) perps.orders.forEach(function (o) { if (o.id !== exceptId) sum += o.reserve; });
+      return r2(sum);
+    }
+    function perpFree(exceptId) { return perps ? r2(perpCash() - perpMargins() - perpReserved(exceptId)) : 0; }
     function borrows(a) {
-      if (a.cash < -0.005) return true;
+      if (a.cash + perpFree() < -0.005) return true;
       for (var s in a.positions) if (a.positions[s].qty < 0) return true;
       return false;
     }
@@ -794,7 +936,7 @@
       };
     }
 
-    function value(quotes) {
+    function value(quotes, perpQuotes) {
       var a = ensure(), t = now(), dayStart = Math.floor(t / DAY) * DAY;
       quotes = quotes && typeof quotes === 'object' ? quotes : {};
       function usable(sym) {
@@ -842,8 +984,12 @@
           avgCost: p.cost / Math.abs(p.qty), cost: p.cost, price: q ? q.mark : p.cost / Math.abs(p.qty), value: val, weight: 0,
           pnl: r2(val - basis), pnlPct: p.cost > 0 ? (val - basis) / p.cost * 100 : 0, dayPnl: day, stale: !q, short: p.qty < 0, liq: null });
       });
-      var nav = r2(a.cash + positionsValue), reserved = useOf(a), gross = r2(longValue + shortValue);
-      var keep = RULES.keep / 100, margin = borrows(a), spare = nav - keep * gross;
+      var pv = perpValue(perpQuotes, t), pOwn = r2(pv.margin + pv.reserved);      // pOwn: money perps hold back
+      var cash = r2(a.cash + pv.cash - pOwn), free = r2(cash + positionsValue);      // free: what spot trading stands on
+      var nav = r2(free + pOwn + pv.unrealized), reserved = useOf(a), gross = r2(longValue + shortValue);
+      var keep = RULES.keep / 100, margin = borrows(a), spare = free - keep * gross;
+      byClass.cash.value = r2(cash + pv.reserved);
+      byClass.crypto.value = r2(byClass.crypto.value + pv.margin + pv.unrealized);
       // The price of one holding, the others standing still, at which the account reaches the level where it is closed.
       if (margin) rows.forEach(function (r) {
         if (r.stale) return;
@@ -853,13 +999,351 @@
       rows.forEach(function (r) { r.weight = nav > 0 ? r.value / nav * 100 : 0; });
       ['stock', 'etf', 'crypto', 'cash'].forEach(function (k) { byClass[k].weight = nav > 0 ? byClass[k].value / nav * 100 : 0; });
       return {
-        cash: a.cash, reserved: reserved, buyingPower: Math.max(0, r2(RULES.leverage * nav - gross - reserved)), positionsValue: positionsValue, nav: nav,
-        longValue: longValue, shortValue: shortValue, gross: gross, borrowed: Math.max(0, r2(-a.cash)), leverage: nav > 0 ? gross / nav : 0,
+        cash: cash, reserved: reserved, buyingPower: Math.max(0, r2(RULES.leverage * free - gross - reserved)), positionsValue: positionsValue, nav: nav,
+        longValue: longValue, shortValue: shortValue, gross: gross, borrowed: Math.max(0, r2(-cash)), leverage: nav > 0 ? gross / nav : 0,
         margin: margin, closeBelow: margin ? r2(keep * gross) : null,
         startCash: a.startCash, totalPnl: r2(nav - a.startCash), totalPnlPct: (nav - a.startCash) / a.startCash * 100,
         unrealized: unrealized, realized: a.realized, dayPnl: dayPnl, dayPnlPct: navStart > 0 ? dayPnl / navStart * 100 : 0,
-        rows: rows, byClass: byClass, missing: missing
+        rows: rows, byClass: byClass, missing: missing, perps: pv
       };
+    }
+
+    // ---- perpetual futures: positions, orders, liquidation and funding ----
+    function perpNote(text, t, events) {
+      perps.notes.push({ time: t, text: text });
+      events.push({ type: 'perp', kind: 'note', text: text });
+    }
+    function spanWords(ms) {
+      var m = Math.round(ms / MIN);
+      if (m < 90) return m + ' minutes';
+      if (m < 48 * 60) return (Math.round(m / 6) / 10) + ' hours';
+      return (Math.round(m / 144) / 10) + ' days';
+    }
+    // A usable perp quote, or null. The latest one of each contract is remembered for valuing positions.
+    function pquote(q) {
+      if (!q || typeof q !== 'object' || typeof q.sym !== 'string' || !SYM.test(q.sym) || !pos(q.mark)) return null;
+      var out = { sym: q.sym, mark: q.mark, index: pos(q.index) ? q.index : q.mark, bid: pos(q.bid) ? q.bid : 0, ask: pos(q.ask) ? q.ask : 0,
+        rate: typeof q.rate === 'number' && isFinite(q.rate) ? q.rate : null, tradable: q.tradable !== false,
+        qtyDp: typeof q.qtyDp === 'number' ? Math.max(0, Math.min(6, q.qtyDp | 0)) : 6 };
+      pmarks[q.sym] = out;
+      return out;
+    }
+    // The money that can still become margin: free cash, and never more than spot borrowing leaves room for.
+    function perpAvail(a) {
+      return Math.max(0, Math.min(r2(a.cash + perpFree()), r2(powerOf(a) / RULES.leverage)));
+    }
+    // What an order does to the position that is there: how much it closes, how much it opens, and what closing gives.
+    function perpSplit(sym, side, qty, price) {
+      var p = own(perps.positions, sym) ? perps.positions[sym] : null, held = p ? p.qty : 0, buy = side === 'buy';
+      var room = buy ? Math.max(0, -held) : Math.max(0, held), closes = Math.min(qty, room), opens = Math.max(0, rq(qty - closes));
+      var all = !!p && closes >= Math.abs(held) - 1e-9;
+      var released = closes > 1e-9 ? (all ? p.margin : r2(p.margin * closes / Math.abs(held))) : 0;
+      var pnl = closes > 1e-9 ? Math.max(-released, perpPnl(held > 0 ? closes : -closes, p.entry, price)) : 0;
+      return { p: p, held: held, closes: closes, opens: opens, all: all, released: released, pnl: pnl };
+    }
+    // Counts funding on one position up to now, at the quote's rate.
+    function perpSettle(sym, q, t, events) {
+      var p = own(perps.positions, sym) ? perps.positions[sym] : null;
+      if (!p || !q || q.rate === null || t <= p.ft) return;
+      var ms = t - p.ft, amt = rq(perpFunding(p.qty, q.rate, q.index, ms));
+      p.funding = rq(p.funding + amt);
+      perps.funding = rq(perps.funding + amt);
+      p.ft = t;
+      if (ms > PERP.away && Math.abs(amt) >= 0.005) {
+        perpNote('Funding on ' + sym + ' for the ' + spanWords(ms) + ' this page was closed is an estimate at the rate on your return: you ' +
+          (amt > 0 ? 'paid ' : 'received ') + money(Math.abs(amt)) + '.', t, events);
+      }
+    }
+    // One fill applied to the perps part. The loss of a closing part is never more than the margin behind it.
+    function perpFill(sym, side, qty, price, lev, t, how, rested, events) {
+      var s = perpSplit(sym, side, qty, price), p = s.p, buy = side === 'buy', left = s.opens;
+      var fee = how.indexOf('liquidated') === 0 ? 0 : perpFee(qty, price, rested);
+      if (s.closes > 1e-9) {
+        p.qty = rq(p.qty + (buy ? s.closes : -s.closes));
+        p.margin = r2(p.margin - s.released);
+        if (s.all) { delete perps.positions[sym]; p = null; }
+      }
+      if (left > 1e-9) {
+        if (!p) p = perps.positions[sym] = { qty: 0, entry: price, lev: lev, margin: 0, funding: 0, opened: t, ft: t };
+        var old = Math.abs(p.qty), sum = old + left;
+        p.entry = (old * p.entry + left * price) / sum;
+        p.ft = Math.round((old * p.ft + left * t) / sum);
+        p.qty = rq(buy ? sum : -sum);
+        p.margin = r2(p.margin + perpMargin(left, price, p.lev));
+      }
+      perps.realized = r2(perps.realized + s.pnl);
+      perps.fees = r2(perps.fees + fee);
+      var f = { id: newId(), sym: sym, side: side, qty: qty, price: price, time: t, fee: fee, pnl: s.pnl, lev: lev, how: how };
+      perps.fills.push(f);
+      events.push({ type: 'perp', kind: 'fill', fill: f });
+      return f;
+    }
+    function liqHit(p, mark) { var at = perpLiq(p.qty, p.entry, p.lev); return p.qty > 0 ? mark <= at : mark >= at; }
+    function perpLiquidate(sym, price, t, how, events) {
+      var p = perps.positions[sym], long = p.qty > 0, margin = p.margin;
+      var f = perpFill(sym, long ? 'sell' : 'buy', Math.abs(p.qty), price, p.lev, t, how, false, events);
+      var gone = perps.orders.filter(function (o) { return o.sym === sym; });
+      perps.orders = perps.orders.filter(function (o) { return o.sym !== sym; });
+      gone.forEach(function (o) { events.push({ type: 'perp', kind: 'cancel', order: o }); });
+      perpNote((how === 'liquidated' ? 'Liquidated: the ' : 'Liquidated while this page was closed, judged on the spot price history: the ') + sym + (long ? ' long' : ' short') +
+        ' was closed at ' + trimNum(price, 8) + ' because the price reached its liquidation price. ' + money(-f.pnl) + ' of its ' + money(margin) + ' margin was lost' +
+        (gone.length ? ', and its waiting orders were cancelled.' : '.'), t, events);
+      return f;
+    }
+
+    function perpJudge(a, draft, quote) {
+      var errors = [], warnings = [];
+      var est = { price: null, notional: null, margin: null, fee: null, lev: null, liq: null, opens: null, closes: null, pnl: null, qtyAfter: null, entryAfter: null, fundingHour: null, movePct: null };
+      var out = { ok: false, errors: errors, warnings: warnings, est: est, plan: null };
+      draft = draft || {};
+      var sym = typeof draft.sym === 'string' ? draft.sym.trim().toUpperCase() : '';
+      if (!sym || !SYM.test(sym)) { errors.push('Pick a contract to trade.'); return out; }
+      var q = quote && typeof quote === 'object' && quote.sym === sym ? pquote(quote) : null;
+      if (!q) { errors.push('There is no live price for the ' + sym + ' perp right now.'); return out; }
+      var side = draft.side, type = draft.type, buy = side === 'buy';
+      if (!oneOf(side, ['buy', 'sell'])) { errors.push('Choose buy or sell.'); return out; }
+      if (!oneOf(type, ['market', 'limit'])) { errors.push('Choose market or limit.'); return out; }
+      var qty = draft.qty;
+      if (!pos(qty) || qty > 1e12) { errors.push('Enter a size above zero.'); return out; }
+      if (Math.abs(rq(qty, q.qtyDp) - qty) > 1e-9) {
+        errors.push(q.qtyDp ? 'A size in ' + sym + ' can have at most ' + q.qtyDp + ' decimals.' : sym + ' trades in whole units only.');
+        return out;
+      }
+      qty = rq(qty, q.qtyDp);
+      var held = own(perps.positions, sym) ? perps.positions[sym] : null, lev = held ? held.lev : draft.lev;
+      if (!isLev(lev)) { errors.push('Choose a leverage from 1x to ' + PERP.maxLev + 'x, in whole numbers.'); return out; }
+      var limit = null;
+      if (type === 'limit') {
+        if (!pos(draft.limit) || draft.limit > 1e12) { errors.push('Enter a limit price above zero.'); return out; }
+        limit = draft.limit;
+      }
+      var open = q.tradable && !!q.bid && !!q.ask, near = buy ? q.ask : q.bid, fillNow = false, price;
+      if (type === 'market') {
+        if (!open) { errors.push('The ' + sym + ' perp cannot trade right now. A limit order can wait.'); return out; }
+        fillNow = true; price = near;
+      } else if (open && (buy ? limit >= q.ask : limit <= q.bid)) {
+        fillNow = true; price = near;
+        warnings.push('This limit is already ' + (buy ? 'at or above the ask' : 'at or below the bid') + ', so it fills at once at ' + trimNum(near, 8) + '.');
+      } else {
+        price = limit;
+      }
+      var s = perpSplit(sym, side, qty, price), notional = r2(qty * price);
+      var margin = s.opens > 1e-9 ? perpMargin(s.opens, price, lev) : 0, fee = perpFee(qty, price, !fillNow);
+      var after = rq(s.held + (buy ? qty : -qty)), entryAfter = null;
+      if (Math.abs(after) > 1e-9) {
+        if (s.opens <= 1e-9) entryAfter = s.p.entry;
+        else if (s.closes > 1e-9 || !s.p) entryAfter = price;
+        else entryAfter = (Math.abs(s.held) * s.p.entry + s.opens * price) / (Math.abs(s.held) + s.opens);
+      } else after = 0;
+      est.price = price; est.notional = notional; est.margin = margin; est.fee = fee; est.lev = lev;
+      est.opens = s.opens; est.closes = s.closes; est.pnl = s.pnl; est.qtyAfter = after; est.entryAfter = entryAfter;
+      est.liq = after ? perpLiq(after, entryAfter, lev) : null;
+      est.fundingHour = after && q.rate !== null ? perpFunding(after, q.rate, q.index, 3600000) : null;
+      est.movePct = 100 / (2 * lev);
+      if (notional < RULES.minOrder) errors.push('An order must be worth at least ' + money(RULES.minOrder) + '.');
+      if (notional > RULES.maxOrder) errors.push('An order can be worth at most ' + money(RULES.maxOrder) + '.');
+      if (s.opens > 1e-9) {
+        var have = r2(perpAvail(a) + s.released + s.pnl);
+        if (margin + fee > have + 0.005) {
+          errors.push('Not enough free money: this needs ' + money(r2(margin + fee)) + ' for margin and fee, and ' + money(Math.max(0, have)) + ' is free. Lower the size or raise the leverage.');
+        } else if (lev >= 10) {
+          warnings.push('At ' + lev + 'x, a move of ' + trimNum(est.movePct, 2) + '% against you closes the position and half of its margin is lost.');
+        }
+      }
+      if (!fillNow && perps.orders.length >= PERP.maxOrders) errors.push('At most ' + PERP.maxOrders + ' perp orders can wait at once. Cancel one first.');
+      out.ok = !errors.length;
+      out.plan = { sym: sym, side: side, qty: qty, limit: limit, lev: lev, fillNow: fillNow, price: price, reserve: s.opens > 1e-9 ? r2(margin + fee) : 0 };
+      return out;
+    }
+    function perpPlace(draft, quote) {
+      ensure();
+      return tx(function (a, events) {
+        var t = now(), j = perpJudge(a, draft, quote);
+        if (!j.ok) return { ok: false, order: null, fills: [], errors: j.errors };
+        var pl = j.plan;
+        if (!perpAny(perps)) perps.checked = t;
+        if (pl.fillNow) {
+          perpSettle(pl.sym, pmarks[pl.sym], t, events);
+          return { ok: true, order: null, fills: [perpFill(pl.sym, pl.side, pl.qty, pl.price, pl.lev, t, 'live', false, events)], errors: [] };
+        }
+        var o = { id: newId(), sym: pl.sym, side: pl.side, qty: pl.qty, limit: pl.limit, lev: pl.lev, reserve: pl.reserve, placed: t };
+        perps.orders.push(o);
+        events.push({ type: 'perp', kind: 'order', order: o });
+        return { ok: true, order: JSON.parse(JSON.stringify(o)), fills: [], errors: [] };
+      });
+    }
+    function perpClose(sym, quote) {
+      ensure();
+      sym = String(sym || '').toUpperCase();
+      var p = own(perps.positions, sym) ? perps.positions[sym] : null;
+      if (!p) return { ok: false, order: null, fills: [], errors: ['There is no open ' + sym.slice(0, 12) + ' perp position.'] };
+      var q = quote && typeof quote === 'object' ? JSON.parse(JSON.stringify(quote)) : quote;
+      if (q) q.qtyDp = 6;                      // the whole position, whatever its decimals
+      return perpPlace({ sym: sym, side: p.qty > 0 ? 'sell' : 'buy', type: 'market', qty: Math.abs(p.qty) }, q);
+    }
+    function perpCancel(id) {
+      ensure();
+      return tx(function (a, events) {
+        var o = null;
+        perps.orders.forEach(function (x) { if (x.id === id) o = x; });
+        if (!o) return { ok: false, error: 'That order is not waiting any more.' };
+        perps.orders = perps.orders.filter(function (x) { return x !== o; });
+        events.push({ type: 'perp', kind: 'cancel', order: o });
+        return { ok: true, error: '' };
+      });
+    }
+    // Fills a waiting order in full, or cancels it when the margin it needs is no longer free.
+    function perpFillOrder(a, o, price, t, how, events) {
+      perps.orders = perps.orders.filter(function (x) { return x !== o; });
+      var s = perpSplit(o.sym, o.side, o.qty, price), lev = s.p ? s.p.lev : o.lev, words = (o.side === 'buy' ? 'buy ' : 'sell ') + trimNum(o.qty) + ' ' + o.sym;
+      if (s.opens > 1e-9 && perpMargin(s.opens, price, lev) + perpFee(o.qty, price, true) > perpAvail(a) + s.released + s.pnl + 0.01) {
+        events.push({ type: 'perp', kind: 'cancel', order: o });
+        perpNote('The waiting order to ' + words + ' was cancelled: the price reached ' + trimNum(price, 8) + ' but there was not enough free money for its margin.', t, events);
+        return null;
+      }
+      if (how === 'history') perpNote('While this page was closed, judged on the spot price history: the waiting order to ' + words + ' filled at ' + trimNum(price, 8) + '.', t, events);
+      return perpFill(o.sym, o.side, o.qty, price, lev, t, how, true, events);
+    }
+    function perpMatch(o, q) {
+      if (o.side === 'buy') return q.ask && q.ask <= o.limit ? q.ask : 0;
+      return q.bid && q.bid >= o.limit ? q.bid : 0;
+    }
+    function perpOnQuote(raw) {
+      ensure();
+      var q = pquote(raw);
+      if (!q || !perpAny(perps)) return [];
+      var t = now(), sym = q.sym;
+      if (t - perps.checked > PERP.away) { perpCatchUp(); return []; }     // the time away is judged first
+      var p = own(perps.positions, sym) ? perps.positions[sym] : null;
+      var due = (p && (liqHit(p, q.mark) || t - p.ft >= PERP.every)) || t - perps.checked >= PERP.every ||
+        (q.tradable && perps.orders.some(function (o) { return o.sym === sym && perpMatch(o, q); }));
+      if (!due) return [];
+      return tx(function (a, events) {
+        var fills = [];
+        if (!perpAny(perps) || t - perps.checked > PERP.away) return fills;
+        perpSettle(sym, q, t, events);
+        if (own(perps.positions, sym) && liqHit(perps.positions[sym], q.mark)) fills.push(perpLiquidate(sym, q.mark, t, 'liquidated', events));
+        if (q.tradable) perps.orders.slice().forEach(function (o) {
+          if (o.sym !== sym) return;
+          var price = perpMatch(o, q);
+          if (!price) return;
+          var f = perpFillOrder(a, o, price, t, 'live', events);
+          if (f) fills.push(f);
+        });
+        if (perps.checked < t) perps.checked = t;
+        return fills;
+      });
+    }
+    function perpCatchUp() {
+      ensure();
+      if (pcatching) return pcatching;
+      pcatching = runPerpCatchUp().then(function (r) { pcatching = null; return r; }, function () {
+        pcatching = null;
+        return tx(function (a, events) {
+          var t = now(), n0 = perps.notes.length;
+          if (perpAny(perps)) perpNote('The time this page was closed could not be checked against the price history, so perp positions and waiting orders were left as they were.', t, events);
+          if (perps.checked < t) perps.checked = t;
+          return { fills: [], notes: perps.notes.slice(n0).map(function (x) { return x.text; }) };
+        });
+      });
+      return pcatching;
+    }
+    function runPerpCatchUp() {
+      reload();
+      var m = market(), t = now(), from = perps.checked, gap = t - from, syms = Object.keys(perps.positions);
+      perps.orders.forEach(function (o) { if (syms.indexOf(o.sym) < 0) syms.push(o.sym); });
+      if (!syms.length || gap < PERP.away || !m || !m.candles) {
+        return Promise.resolve(tx(function () {
+          if (perps.checked < t) perps.checked = t;
+          return { fills: [], notes: [] };
+        }));
+      }
+      var size = candleSize(gap), span = size * MIN, got = {}, miss = [], chain = Promise.resolve();
+      syms.sort().forEach(function (s) {
+        chain = chain.then(function () {
+          if (!inst(s)) { miss.push(s); return null; }
+          return m.candles(s, size, from - span);
+        }).then(function (list) {
+          if (list === null) return;
+          if (!Array.isArray(list)) throw new Error('bad candles');
+          got[s] = list.filter(function (c) { return c && num(c.t, T0, T1) && pos(c.o) && pos(c.h) && pos(c.l) && pos(c.c); });
+        });
+      });
+      return chain.then(function () {
+        return withLock(function () {
+          return tx(function (a, events) {
+            var start = Math.max(from, perps.checked), end = now(), fills = [], n0 = perps.notes.length, all = [];
+            miss.forEach(function (s) {
+              if (own(perps.positions, s) || perps.orders.some(function (o) { return o.sym === s; })) {
+                perpNote('There is no spot price history for ' + s + ', so its perp was not checked for the time this page was closed.', end, events);
+              }
+            });
+            Object.keys(got).forEach(function (s) {
+              got[s].forEach(function (c) { if (c.t >= start && c.t <= end) all.push({ sym: s, c: c }); });
+            });
+            all.sort(function (x, y) { return x.c.t - y.c.t || (x.sym < y.sym ? -1 : x.sym > y.sym ? 1 : 0); });
+            all.forEach(function (item) {
+              var c = item.c, s = item.sym;
+              perps.orders.slice().forEach(function (o) {
+                if (o.sym !== s || c.t < o.placed) return;
+                var price = historyMatch({ type: 'limit', side: o.side, limit: o.limit }, c);
+                if (!price) return;
+                var f = perpFillOrder(a, o, price, c.t, 'history', events);
+                if (f) fills.push(f);
+              });
+              var p = own(perps.positions, s) ? perps.positions[s] : null;
+              if (!p || c.t <= p.opened) return;             // a candle that began before the position did says nothing about it
+              var liq = perpLiq(p.qty, p.entry, p.lev);
+              var at = p.qty > 0 ? (c.o <= liq ? c.o : (c.l <= liq ? liq : 0)) : (c.o >= liq ? c.o : (c.h >= liq ? liq : 0));
+              if (at) fills.push(perpLiquidate(s, at, c.t, 'liquidated-away', events));
+            });
+            if (perps.checked < end) perps.checked = end;
+            return { fills: fills, notes: perps.notes.slice(n0).map(function (x) { return x.text; }) };
+          });
+        });
+      });
+    }
+    function perpAttach(feed) {
+      ensure();
+      var stopped = false, stopWatch = null, watched = '';
+      function rewatch() {
+        if (stopped) return;
+        var syms = Object.keys(perps.positions);
+        perps.orders.forEach(function (o) { if (syms.indexOf(o.sym) < 0) syms.push(o.sym); });
+        syms.sort();
+        if (syms.join(',') === watched) return;
+        watched = syms.join(',');
+        if (stopWatch) { try { stopWatch(); } catch (e) { /* ignore */ } stopWatch = null; }
+        if (syms.length && feed && feed.watch) {
+          try { stopWatch = feed.watch(syms, function (q) { try { perpOnQuote(q); } catch (e) { /* never throw from a feed */ } }); } catch (e) { stopWatch = null; }
+        }
+      }
+      function onVisible() { if (!document.hidden) perpCatchUp().then(rewatch); }
+      var stopOn = on(rewatch);
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+      perpCatchUp().then(rewatch);
+      return function () {
+        stopped = true;
+        stopOn();
+        if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+        if (stopWatch) { try { stopWatch(); } catch (e) { /* ignore */ } stopWatch = null; }
+      };
+    }
+    function perpValue(pq, t) {
+      var rows = [], unreal = 0;
+      pq = pq && typeof pq === 'object' ? pq : {};
+      Object.keys(perps.positions).sort().forEach(function (sym) {
+        var p = perps.positions[sym], raw = own(pq, sym) ? pq[sym] : null;
+        var q = raw && raw.sym === sym && pos(raw.mark) ? pquote(raw) : (own(pmarks, sym) ? pmarks[sym] : null);
+        var mark = q ? q.mark : p.entry, pnl = Math.max(-p.margin, perpPnl(p.qty, p.entry, mark));
+        var pend = q && q.rate !== null && t > p.ft ? perpFunding(p.qty, q.rate, q.index, t - p.ft) : 0;
+        unreal = r2(unreal + pnl);
+        rows.push({ sym: sym, side: p.qty > 0 ? 'long' : 'short', qty: p.qty, lev: p.lev, entry: p.entry, mark: mark, index: q ? q.index : null,
+          liq: perpLiq(p.qty, p.entry, p.lev), margin: p.margin, value: r2(Math.abs(p.qty) * mark), pnl: pnl, pnlPct: p.margin > 0 ? pnl / p.margin * 100 : 0,
+          funding: r2(p.funding + pend), rate: q ? q.rate : null, stale: !q });
+      });
+      return { rows: rows, margin: perpMargins(), reserved: perpReserved(), unrealized: unreal, realized: perps.realized, fees: perps.fees,
+        funding: r2(perps.funding), cash: perpCash(), avail: perpAvail(acct) };
     }
 
     function setTargets(t) {
@@ -872,12 +1356,16 @@
     function reset(startCash) {
       var cash = num(startCash, 100, 1e9) ? r2(startCash) : RULES.startCash;
       acct = fresh(cash);
-      prevLast = {};
+      prevLast = {}; pmarks = {};
+      if (!perps) reloadPerps();
+      perps = freshPerps();
       save();
       emit([{ type: 'reset', why: 'asked' }]);
     }
     function exportText() {
-      return JSON.stringify({ what: 'huat.fi paper account backup', exported: now(), account: ensure() }, null, 1);
+      var out = { what: 'huat.fi paper account backup', exported: now(), account: ensure() };
+      if (!perpEmpty(perps)) out.perps = perps;
+      return JSON.stringify(out, null, 1);
     }
     function importText(text) {
       ensure();
@@ -885,11 +1373,15 @@
       if (text.length > MAX_TEXT) return { ok: false, error: 'That text is too long to be a paper account backup.' };
       var data;
       try { data = JSON.parse(text); } catch (e) { return { ok: false, error: 'That text is not a paper account backup.' }; }
-      if (data && typeof data === 'object' && !Array.isArray(data) && data.account && typeof data.account === 'object') data = data.account;
+      var extra = null;
+      if (data && typeof data === 'object' && !Array.isArray(data) && data.account && typeof data.account === 'object') { extra = data.perps; data = data.account; }
       var c = cleanAccount(data);
       if (!c.account) return { ok: false, error: c.error };
+      var cp = extra === null || extra === undefined ? null : cleanPerps(extra, c.account.id);
+      if (extra !== null && extra !== undefined && !cp) return { ok: false, error: 'This is not a usable paper account: its perps part is not valid.' };
       acct = c.account;
-      prevLast = {};
+      perps = cp || freshPerps();
+      prevLast = {}; pmarks = {};
       trim();
       save();
       emit([{ type: 'import' }]);
@@ -908,7 +1400,7 @@
       return function () { listeners = listeners.filter(function (x) { return x !== fn; }); };
     }
     function storageEvent(k) {
-      if (k !== null && k !== undefined && k !== key()) return;
+      if (k !== null && k !== undefined && k !== key() && k !== key() + '.perps') return;
       if (!acct) return;
       try { if (reload()) emit([{ type: 'sync' }]); } catch (e) { /* never throw from an event */ }
     }
@@ -934,11 +1426,19 @@
         return { ok: j.ok, errors: j.errors, warnings: j.warnings, est: j.est };
       },
       place: place, cancel: cancel, onQuote: onQuote, catchUp: catchUp, value: value,
+      perps: {
+        RULES: PERP, math: { margin: perpMargin, liq: perpLiq, pnl: perpPnl, funding: perpFunding, fee: perpFee },
+        state: function () { ensure(); return JSON.parse(JSON.stringify(perps)); },
+        avail: function () { return perpAvail(ensure()); },
+        check: function (draft, q) { ensure(); var j = perpJudge(acct, draft, q); return { ok: j.ok, errors: j.errors, warnings: j.warnings, est: j.est }; },
+        place: perpPlace, close: perpClose, cancel: perpCancel, onQuote: perpOnQuote, catchUp: perpCatchUp, attach: perpAttach
+      },
       setTargets: setTargets, reset: reset, exportText: exportText, importText: importText,
       _use: function (d) {
         d = d || {};
         ['storage', 'market', 'now', 'locks'].forEach(function (k) { if (own(d, k)) deps[k] = d[k]; });
         acct = null; lastText = null; persistent = true; prevLast = {}; marks = {}; startNote = null; catching = null;
+        perps = null; lastPerps = null; pmarks = {}; pcatching = null;
         ensure();
       },
       _storage: storageEvent,

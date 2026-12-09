@@ -17,6 +17,7 @@
       <div><dt>Volume today</dt><dd id="tr-vol">&ndash;</dd></div>
     </dl>
     <div class="dk-tools">
+      <span class="tabs tr-mode" id="tr-mode" role="group" aria-label="Spot or perpetual futures" hidden><button type="button" data-mode="spot" aria-pressed="true" title="Buy and sell the thing itself">Spot</button><button type="button" data-mode="perps" aria-pressed="false" title="Perpetual futures: contracts that follow a coin's price, with leverage. Play money, like everything here.">Perps</button></span>
       <div id="tr-pick"></div>
       <button type="button" class="ghost" id="tr-star" aria-pressed="false" title="Keep this name on your watchlist, in this browser only">Watch</button>
       <a class="dk-link" id="tr-research" href="research" hidden>Company figures</a>
@@ -97,7 +98,7 @@
         <p class="dk-msg dk-warn" id="tr-unsaved" hidden>This browser is not keeping the paper account. It will be gone when the page closes.</p>
         <p class="note" id="tr-token-note" hidden></p>
         <details><summary>How this works</summary><ul class="dk-notes" id="tr-rules"></ul></details>
-        <p class="note">Prices: Kraken public market data, read by your browser. Your account is on the <a id="tr-portfolio" href="portfolio">Portfolio</a> page.</p>
+        <p class="note">Prices: Kraken public market data, and in Perps mode Kraken's public futures feed, both read by your browser. Your account is on the <a id="tr-portfolio" href="portfolio">Portfolio</a> page.</p>
       </div>
     </section>
   </div>
@@ -111,6 +112,10 @@
 .tr-top { margin: 0 0 var(--gap); }
 #tr-blotter table { width: 100%; }
 #tr-book .dk-lv { width: 100%; }
+.tr-mode { margin-bottom: 0; }
+.tr-mode[hidden] { display: none; }
+#pp-pick { min-height: 28px; max-width: 220px; }
+#pp-words { margin-top: 10px; }
 </style>
 
 <script src="ui.js?v={{v}}"></script>
@@ -118,5 +123,7 @@
 <script src="market.js?v={{v}}"></script>
 <script src="paper.js?v={{v}}"></script>
 <script src="perf.js?v={{v}}"></script>
+<script src="perps.js?v={{v}}"></script>
 <script src="page-trade.js?v={{v}}"></script>
+<script src="page-perps.js?v={{v}}"></script>
 <script src="layout.js?v={{v}}"></script>

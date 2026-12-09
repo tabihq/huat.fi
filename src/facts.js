@@ -1,7 +1,9 @@
 // The facts cells on the Price chart page: a row of small cells beside the Ticker and Compare boxes that says what
-// is being charted. coin.js fills it for a coin (market figures from CoinGecko) and company.js for a company (key
-// figures from its filings with the SEC). This file only draws what they hand over, and tells the chart how much
-// height the row takes.
+// is being charted. coin.js fills it for a coin (market figures from CoinGecko), company.js for a company (key
+// figures from its filings with the SEC), currency.js for a pair of currencies (the ECB's reference rates),
+// commodity.js for a commodity (the World Bank's monthly prices) and stockindex.js for a stock index (what it is,
+// and whether its exchange is open). This file only draws what they hand over, and tells the chart how much height
+// the row takes.
 //
 //   HuatFacts.show('coin', { head: {...}, cells: [...], moves: {...} })   draws the cells (see head, cell and periods below)
 //   HuatFacts.show('coin', { message: 'One line of text' })               one line of text in place of the cells
@@ -9,13 +11,13 @@
 //   HuatFacts.fit()                                                       tells the chart how much height the row takes now
 (function () {
   'use strict';
-  var owner = '';             // who filled the cells last: 'coin', 'company', or '' while they are hidden
+  var owner = '';             // who filled the cells last: 'coin', 'company', 'currency', 'commodity', 'index', or '' while they are hidden
   var BLANK = String.fromCharCode(160);   // a space that keeps an empty line as tall as a full one
   function $(id) { return document.getElementById(id); }
   function h(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; }
   function fill(node, kids) { while (node.firstChild) node.removeChild(node.firstChild); kids.forEach(function (k) { if (k) node.appendChild(k); }); return node; }
   // A link goes to another site over https or to a page of this site, and nowhere else.
-  function safe(href) { return typeof href === 'string' && /^(https:\/\/[a-z0-9.-]+(\/|$)|[a-z][a-z0-9-]*\?)/i.test(href) ? href : ''; }
+  function safe(href) { return typeof href === 'string' && /^(https:\/\/[a-z0-9.-]+(\/|$)|[a-z][a-z0-9-]*(\?|$))/i.test(href) ? href : ''; }
 
   // The chart gives up the height the cells add to the top row (chart.html, --cf-h), so the page still fits the
   // screen. Beside the boxes that is a few pixels; where the cells take more rows, or sit under the boxes, it is more.
@@ -66,7 +68,7 @@
     if (c.n) { v.appendChild(document.createTextNode(' ')); v.appendChild(h('small', '', c.n)); }
     return fill(d, [h('div', 'k', c.k), v, h('div', 's' + (c.tone ? ' ' + c.tone : ''), c.s || BLANK)]);
   }
-  // A cell two cells wide with one figure for each of a few periods. p: { label, title, list: [{ k, v, tone }] }
+  // A cell two cells wide with one figure for each of up to four periods. p: { label, title, list: [{ k, v, tone }] }
   function periods(p) {
     var d = h('div', 'card cf-moves'), row = h('div', 'cf-row');
     if (p.title) d.title = p.title;
@@ -83,7 +85,7 @@
     cards.hidden = !!m.message;
     msg.hidden = !m.message;
     msg.textContent = m.message || '';
-    fill(cards, m.message ? [] : [head(m.head)].concat(m.cells.map(cell), m.moves ? [periods(m.moves)] : []));
+    fill(cards, m.message ? [] : [head(m.head)].concat(m.cells.map(cell), [].concat(m.moves || []).map(periods)));   // m.moves: one cell of periods, or a list of them
     var go = $('cf-go'), to = !m.message && m.go ? safe(m.go.href) : '';   // m.go: { text, href, title }, a button that ends the row
     if (go) {
       go.hidden = !to;
