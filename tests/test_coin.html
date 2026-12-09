@@ -32,6 +32,27 @@ test('which names are coins', function (t) {
   var not = ['AAPL', 'NASDAQ:AAPL', 'FX:EURUSD', 'EURUSD', 'OANDA:XAUUSD', 'KRAKEN:EURUSD', 'CAPITALCOM:VIX', 'FOREXCOM:SPXUSD', 'CRYPTOCAP:TOTAL', 'CRYPTOCAP:TOTAL2',
     'CRYPTOCAP:OTHERS.D', 'AMEX:BTC', 'NASDAQ:GBTC', 'ZZZUSD', 'TVC:USOIL', 'OANDA:XCUUSD', '', null, undefined, '<b>', 'A:B:C'];
   t.eq(all(not), not.map(function () { return ''; }), 'shares, indices, currencies, metals and nonsense are not coins');
+  var no = ['CRYPTOCAP:BTC.D', 'CRYPTOCAP:OTHERS.D', 'CRYPTOCAP:TOTALDEFI', 'CRYPTOCAP:TOTAL4', 'TOTAL', 'NYSE:TOTAL', 'COINBASE:BTCUSD', '', null, undefined];
+  t.eq([['CRYPTOCAP:TOTAL', ' cryptocap:total2 ', 'CRYPTOCAP:TOTAL3'].map(C.marketOf), no.map(C.marketOf)], [['TOTAL', 'TOTAL2', 'TOTAL3'], no.map(function () { return ''; })],
+    'three of TradingView\u2019s series stand for the whole market: all coins, all but Bitcoin, all but Bitcoin and Ether');
+});
+
+test('the whole market: every figure by hand', function (t) {
+  var W = { usd: 2e12, vol: 8e10, chg: 1.5, btc: 50, eth: 12, usdt: 5, usdc: 3, coins: 10000, markets: 1000, asOf: Date.parse('2026-01-02T12:00:00.000Z') };
+  var f = C.market(W, 'TOTAL');
+  t.eq([f.name, f.tag, f.value, f.sub, f.asOf], ['All crypto', 'market value', '$2T', '10,000 coins on 1,000 exchanges', W.asOf], 'the first cell: the value of all coins together, and how many CoinGecko tracks');
+  t.eq(rows(f), [['All crypto, 24h', '+1.5%', 'change in dollar value'], ['Volume, 24h', '$80B', '4.0% of market value'], ['Bitcoin', '50.0%', '$1T'], ['Ether', '12.0%', '$240B'], ['USDT + USDC', '8.0%', '$160B'], ['All other coins', '30.0%', '$600B']],
+    'then the day\u2019s change and volume, and who holds which share: 100 less 50, 12 and 8 leaves 30 for all the others');
+  t.eq([f.cards[0].tone, C.market(Object.assign({}, W, { chg: -3 }), 'TOTAL').cards[0].tone, f.cards.every(function (c) { return c.title.length > 30; })], ['up', 'down', true], 'the change has its colour, and every cell explains itself');
+  f = C.market(W, 'TOTAL2');
+  t.eq([f.name, f.tag, f.value, f.sub, rows(f)[2]], ['Crypto without Bitcoin', '', '$1T', 'all crypto $2T less Bitcoin', ['Bitcoin', '50.0%', '$1T']], 'all but Bitcoin: half of it is left, and the cell says how it is worked out; the other cells stay the same');
+  f = C.market(W, 'TOTAL3');
+  t.eq([f.name, f.value, f.sub], ['Crypto without BTC and ETH', '$760B', 'all crypto $2T less BTC and ETH'], 'all but Bitcoin and Ether: 38% of it');
+  f = C.market(Object.assign({}, W, { usdc: null }), 'TOTAL');
+  t.eq([rows(f)[4], rows(f)[5]], [['USDT', '5.0%', '$100B'], ['All other coins', '33.0%', '$660B']], 'a dollar coin CoinGecko gives no share for is left out, by name too');
+  f = C.market({ usd: 2e12 }, 'TOTAL2');
+  t.eq([f.value, f.sub, rows(f).map(function (r) { return r[1]; })], ['\u2014', 'all crypto $2T less Bitcoin', ['\u2014', '\u2014', '\u2014', '\u2014', '\u2014', '\u2014']], 'without the shares there is nothing to work out: dashes, not guesses');
+  t.eq([C.market(null, 'TOTAL').value, C.market({}, 'TOTAL').sub, C.market(W, 'BTC'), C.market(W, 'constructor')], ['\u2014', '', null, null], 'no figures give the empty frame, and a name that is no such series gives nothing');
 });
 
 test('what the strip says', function (t) {
@@ -71,7 +92,7 @@ test('asking CoinGecko', async function (t) {
   var asked = [], answers = [], realNow = Date.now, frame = null;
   function id(x) { return document.getElementById(x); }
   function plain() { return id('cf-cards').querySelectorAll('.card:not(.cf-id):not(.cf-moves)'); }   // the cells after the first, without the price changes
-  function kept() { return JSON.parse(sessionStorage.getItem('huat.coin.1') || 'null'); }
+  function kept() { return JSON.parse(sessionStorage.getItem('huat.coin.2') || 'null'); }
   function stand(list) {   // stands in for fetch: notes what is asked and gives the prepared answers in turn
     return function (url) {
       asked.push(String(url));
@@ -81,7 +102,7 @@ test('asking CoinGecko', async function (t) {
     };
   }
   window.fetch = stand(answers);
-  sessionStorage.removeItem('huat.coin.1');            // a tab that ran this page before starts with nothing kept
+  sessionStorage.removeItem('huat.coin.2');            // a tab that ran this page before starts with nothing kept
   try {
     t.eq(C.mock, false, 'this page is not on made-up figures');
     answers.push({ status: 200, body: [Object.assign({ image: 'https://example.invalid/coin.png', roi: { times: 3 } }, BTC), ETH] }, { status: 200, body: { data: { total_market_cap: { usd: 2e12 } } } });
@@ -137,6 +158,27 @@ test('asking CoinGecko', async function (t) {
     t.eq([id('cf-name').textContent, id('cf-name').getAttribute('href'), id('cf').querySelectorAll('img, i').length, id('cf-msg').hidden],
       ['<img src=x onerror=alert(1)>', 'https://www.coingecko.com/en/coins/x%20y', 0, true], 'of two coins with the same letters the better-ranked one is shown, and whatever CoinGecko sends is shown as plain text');
     t.eq(Object.keys(kept().coins).sort(), ['BTC', 'ETH', 'EVIL'], 'and only coins with plain letters are kept');
+
+    // the whole market: one request, the same one that gives a coin its share of all crypto
+    var n = asked.length;
+    answers.length = 0;
+    answers.push({ status: 200, body: { data: { total_market_cap: { usd: 3e12, btc: 1 }, total_volume: { usd: 1.5e11 }, market_cap_change_percentage_24h_usd: -2.4, market_cap_percentage: { btc: 60, eth: 10, usdt: 4, usdc: 2, bnb: 3 },
+      active_cryptocurrencies: 17000, markets: 1300, updated_at: 1767355200, fear_and_greed_index: '<b>' } } });
+    await C.show('CRYPTOCAP:TOTAL2');
+    t.eq([asked.slice(n), id('cf').hidden, id('cf').getAttribute('data-kind'), id('cf-name').textContent, id('cf-px').textContent, id('cf-sub').textContent, id('cf-credit').textContent, /^as of \d\d:\d\d$/.test(id('cf-age').textContent)],
+      [['https://api.coingecko.com/api/v3/global'], false, 'coin', 'Crypto without Bitcoin', '$1.2T', 'all crypto $3T less Bitcoin', 'Powered by CoinGecko', true],
+      'the market without Bitcoin: one request for the whole-market figures (what was kept for the share of all crypto had no shares in it), and CoinGecko is credited');
+    t.eq(Array.prototype.map.call(plain(), function (c) { return [c.querySelector('.k').textContent, c.querySelector('.v').textContent, c.querySelector('.s').textContent]; }),
+      [['All crypto, 24h', '-2.4%', 'change in dollar value'], ['Volume, 24h', '$150B', '5.0% of market value'], ['Bitcoin', '60.0%', '$1.8T'], ['Ether', '10.0%', '$300B'], ['USDT + USDC', '6.0%', '$180B'], ['All other coins', '24.0%', '$720B']],
+      'six cells, worked out from the answer');
+    await C.show('CRYPTOCAP:TOTAL');
+    t.eq([asked.length - n, id('cf-name').textContent, id('cf-tag').textContent, id('cf-px').textContent, id('cf-sub').textContent, kept().total.btc, Object.keys(kept().total).length], [1, 'All crypto', 'market value', '$3T', '17,000 coins on 1,300 exchanges', 60, 11],
+      'the series of all coins then asks nothing new, and only the figures the cells use are kept');
+    answers.push({ status: 200, body: [BTC] });
+    await C.show('COINBASE:BTCUSD');
+    t.eq([id('cf-name').textContent, plain()[0].querySelector('.s').textContent], ['Bitcoin', '33.3% of all crypto'], 'a coin takes the cells back, with its share of that value');
+    await C.show('FX:EURUSD');
+    t.eq(id('cf').hidden, true, 'and a name that is neither hides them');
   } finally { window.fetch = realFetch; Date.now = realNow; if (frame) frame.remove(); }
 });
 
@@ -174,6 +216,17 @@ test('the Chart page', async function (t) {
   t.ok(d.querySelector('.widget').offsetHeight >= chart, 'and the chart has its height back');
   submit('kraken:zzzusd'); await wait(150);
   t.eq([box.hidden, id('cf-cards').hidden, id('cf-msg').hidden, /ZZZ/.test(id('cf-msg').textContent)], [false, true, false, true], 'a coin with no figures gets one line that says so');
+  submit('cryptocap:total'); await wait(150);
+  t.eq([box.hidden, box.getAttribute('data-kind'), id('cf-name').textContent, id('cf-tag').textContent, id('cf-px').textContent, id('cf-sub').textContent, !!id('cf-sim'), !!id('cf-credit')],
+    [false, 'coin', 'All crypto', 'market value', '$2T', '10,000 coins on 1,000 exchanges', true, false], 'the whole crypto market gets cells too, on made-up figures here');
+  t.eq([texts('#cf-cards .card:not(.cf-id) > .k'), texts('#cf-cards .card:not(.cf-id) > .v')], [['All crypto, 24h', 'Volume, 24h', 'Bitcoin', 'Ether', 'USDT + USDC', 'All other coins'], ['+1.5%', '$80B', '50.0%', '12.0%', '8.0%', '30.0%']], 'its change, volume and shares');
+  w.frameElement.style.width = '1920px'; w.dispatchEvent(new w.Event('resize')); await wait(300);
+  submit('CRYPTOCAP:TOTAL3'); await wait(150);
+  var wide = d.querySelectorAll('#cf-cards .card');
+  t.eq([id('cf-name').textContent, id('cf-px').textContent, id('cf-sub').textContent, wide.length, Array.prototype.every.call(wide, function (c) { return c.offsetTop === wide[0].offsetTop; }), cut(), main.style.getPropertyValue('--cf-h')],
+    ['Crypto without BTC and ETH', '$760B', 'all crypto $2T less BTC and ETH', 7, true, [], '0px'], 'the market without Bitcoin and Ether: on a wide screen seven cells in one row, nothing cut off');
+  submit('coinbase:btcusd'); await wait(150);
+  t.eq([id('cf-name').textContent, texts('#cf-cards .card:not(.cf-id) > .k').length], ['Bitcoin', 7], 'and a coin takes the cells back');
   t.eq(Pages.errors, [], 'no script errors on the page');
 });
 </script>

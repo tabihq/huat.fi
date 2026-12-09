@@ -10,10 +10,17 @@
 // in the browser tab, so turning pages or going back to a coin asks nothing new. The value of all coins together,
 // for the "share of all crypto", is asked for at most every ten minutes.
 //
+// For TradingView's series of the whole market (CRYPTOCAP:TOTAL, TOTAL2 and TOTAL3: all coins, all but Bitcoin, all
+// but Bitcoin and Ether) the cells give that value, the 24-hour change and volume of all coins, and the shares of
+// Bitcoin, Ether, the two large dollar coins and all the rest. They come from that same ten-minute request; the
+// values without Bitcoin, or without Bitcoin and Ether, are worked out here from the shares.
+//
 // A page with mock=1 in its address (the tests) contacts nobody: it shows made-up figures, marked as simulated.
 //
 //   HuatCoin.coinOf('COINBASE:BTCUSD')   'BTC', or '' when the name is not a coin
 //   HuatCoin.facts(coin, total)          what the cells say for one coin as CoinGecko answers it, as plain text
+//   HuatCoin.marketOf('CRYPTOCAP:TOTAL2')  'TOTAL2', or '' when the name is not a series of the whole market
+//   HuatCoin.market(world, 'TOTAL2')     what the cells say for such a series, given the whole-market figures as kept here
 //   HuatCoin.show('COINBASE:BTCUSD')     shows the cells for this name, or hides them; a promise that settles when done
 //   HuatCoin.mock                        true when the figures are made up
 (function () {
@@ -63,6 +70,10 @@
     var base = baseOf(name.replace(/\.P$/, ''));     // BINANCE:BTCUSDT.P is the perpetual contract on the same coin
     if (!base || MONEY[base]) return '';             // KRAKEN:EURUSD is a currency pair
     return VENUES[venue] || KNOWN[base] ? base : '';
+  }
+  function marketOf(tv) {                            // TradingView's series of the whole market: all coins, all but Bitcoin, all but Bitcoin and Ether
+    var m = /^CRYPTOCAP:(TOTAL[23]?)$/.exec(String(tv === null || tv === undefined ? '' : tv).trim().toUpperCase());
+    return m ? m[1] : '';
   }
 
   // ---- figures as text
@@ -118,6 +129,41 @@
     };
   }
 
+  // What the cells say for a series of the whole market. g: the whole-market figures as kept here, { usd, vol, chg,
+  // btc, eth, usdt, usdc, coins, markets, asOf }: the value of all coins and the 24-hour volume in dollars, the
+  // 24-hour change and the shares of four coins in per cent ({} gives the empty frame).
+  var WHOLE = {
+    TOTAL: { name: 'All crypto', tag: 'market value', less: [], how: '' },
+    TOTAL2: { name: 'Crypto without Bitcoin', tag: '', less: ['btc'], how: 'less Bitcoin' },
+    TOTAL3: { name: 'Crypto without BTC and ETH', tag: '', less: ['btc', 'eth'], how: 'less BTC and ETH' }
+  };
+  function share(p) { return isNum(p) && p >= 0 && p <= 100 ? F.num(p, 1) + '%' : F.dash; }
+  function market(g, which) {
+    var w = Object.prototype.hasOwnProperty.call(WHOLE, which) ? WHOLE[which] : null;
+    if (!w) return null;
+    g = g && typeof g === 'object' ? g : {};
+    var all = pos(g.usd), vol = pos(g.vol), off = 0, whole = !!all;
+    w.less.forEach(function (c) { if (pos(g[c]) && g[c] < 100) off += g[c]; else whole = false; });
+    var usdt = pos(g.usdt), usdc = pos(g.usdc), dollars = usdt || usdc ? (usdt || 0) + (usdc || 0) : null;
+    var rest = pos(g.btc) && isNum(g.eth) && dollars !== null ? Math.max(0, 100 - g.btc - g.eth - dollars) : null;
+    function of(p) { return all && isNum(p) ? F.compactMoney(all * p / 100) : ''; }
+    return {
+      name: w.name, tag: w.tag, value: F.compactMoney(whole ? all * (1 - off / 100) : null), asOf: pos(g.asOf),
+      sub: !all ? '' : w.how ? 'all crypto ' + F.compactMoney(all) + ' ' + w.how : pos(g.coins) ? F.num(g.coins) + ' coins' + (pos(g.markets) ? ' on ' + F.num(g.markets) + ' exchanges' : '') : 'all coins together',
+      cards: [
+        { k: 'All crypto, 24h', v: change(g.chg), s: isNum(g.chg) ? 'change in dollar value' : '', tone: isNum(g.chg) ? (g.chg > 0 ? 'up' : g.chg < 0 ? 'down' : '') : '',
+          title: 'How the value of all coins together, in US dollars, has changed over the last 24 hours.' },
+        { k: 'Volume, 24h', v: F.compactMoney(vol), s: vol && all ? part(vol, all) + ' of market value' : '',
+          title: 'The value of all coins traded in the last 24 hours, added up over the exchanges CoinGecko tracks, and how much that is of the value of all coins.' },
+        { k: 'Bitcoin', v: share(g.btc), s: of(g.btc), title: 'Bitcoin\u2019s share of the value of all coins, often called its dominance, and its market value.' },
+        { k: 'Ether', v: share(g.eth), s: of(g.eth), title: 'Ether\u2019s share of the value of all coins, and its market value.' },
+        { k: usdt && !usdc ? 'USDT' : usdc && !usdt ? 'USDC' : 'USDT + USDC', v: share(dollars), s: of(dollars),
+          title: 'The share of the two largest dollar coins, Tether and USDC, together: dollars parked inside crypto.' },
+        { k: 'All other coins', v: share(rest), s: of(rest), title: 'What is left for every other coin: 100% less Bitcoin, Ether and the dollar coins beside it.' }
+      ]
+    };
+  }
+
   // ---- made-up figures for a page on simulated prices: round numbers, not anybody's data
   var MOCK = {
     BTC: { id: 'bitcoin', symbol: 'btc', name: 'Bitcoin', current_price: 50000, market_cap: 1000000000000, market_cap_rank: 1, fully_diluted_valuation: 1050000000000,
@@ -129,16 +175,17 @@
       ath: 5000, ath_change_percentage: -60, ath_date: '2025-02-20T12:00:00.000Z', atl: 0.4321, atl_date: '2015-10-20T12:00:00.000Z', last_updated: '2026-01-02T12:00:00.000Z',
       price_change_percentage_24h_in_currency: -0.5, price_change_percentage_7d_in_currency: 3, price_change_percentage_30d_in_currency: -8, price_change_percentage_1y_in_currency: -20 }
   }, MOCK_TOTAL = 2000000000000;
+  var MOCK_WORLD = { at: 0, usd: MOCK_TOTAL, vol: 80000000000, chg: 1.5, btc: 50, eth: 12, usdt: 5, usdc: 3, coins: 10000, markets: 1000, asOf: Date.parse('2026-01-02T12:00:00.000Z') };
 
   // ---- what CoinGecko last said, kept in this browser tab only (sessionStorage), so that turning pages or going
   // back to a coin asks nothing new. An answer is used as it is for two minutes. When CoinGecko cannot be reached, an
   // answer up to an hour old is still shown, with its time. Only the fields the cells use are kept, and made-up
   // figures never are.
-  var STORE = 'huat.coin.1', FRESH = 120000, KEEP = 3600000, TOTAL_AGE = 600000, RETRY = 60000, AFTER_ERROR = 300000, PATIENCE = 12000;
+  var STORE = 'huat.coin.2', FRESH = 120000, KEEP = 3600000, TOTAL_AGE = 600000, RETRY = 60000, AFTER_ERROR = 300000, PATIENCE = 12000;
   var FIELDS = ['id', 'symbol', 'name', 'current_price', 'market_cap', 'market_cap_rank', 'fully_diluted_valuation', 'total_volume', 'high_24h', 'low_24h',
     'circulating_supply', 'total_supply', 'max_supply', 'ath', 'ath_change_percentage', 'ath_date', 'atl', 'atl_date', 'last_updated', 'price_change_percentage_24h',
     'price_change_percentage_24h_in_currency', 'price_change_percentage_7d_in_currency', 'price_change_percentage_30d_in_currency', 'price_change_percentage_1y_in_currency'];
-  var kept = null;   // { coins: { BTC: { at, c } }, total: { at, usd } }
+  var kept = null;   // { coins: { BTC: { at, c } }, total: { at, usd, vol, chg, btc, eth, usdt, usdc, coins, markets, asOf } }
   function memory() {
     if (kept) return kept;
     kept = { coins: {}, total: null };
@@ -180,18 +227,24 @@
     // for each set of letters the best-ranked coin, with its price changes over four periods
     return ask('/coins/markets?vs_currency=usd&symbols=' + want.join(',').toLowerCase() + '&include_tokens=top&price_change_percentage=24h,7d,30d,1y');
   }
-  function readTotal() {
-    if (mock) return Promise.resolve(MOCK_TOTAL);
+  // The whole-market figures, or null: never fails. full: the cells of the whole market need all of them, the share
+  // of all crypto only the value.
+  function readWorld(full) {
+    if (mock) return Promise.resolve(MOCK_WORLD);
     var t = totalKept();
-    if (t && Date.now() - t.at < TOTAL_AGE) return Promise.resolve(t.usd);
+    if (t && Date.now() - t.at < TOTAL_AGE && (!full || isNum(t.btc))) return Promise.resolve(t);
     return ask('/global').then(function (g) {
-      var n = g && g.data && g.data.total_market_cap && g.data.total_market_cap.usd;
-      if (!pos(n)) return t ? t.usd : null;
-      memory().total = { at: Date.now(), usd: n };
+      var d = g && g.data && typeof g.data === 'object' ? g.data : {}, n = d.total_market_cap && d.total_market_cap.usd;
+      var p = d.market_cap_percentage && typeof d.market_cap_percentage === 'object' ? d.market_cap_percentage : {};
+      function pct(x) { return isNum(x) && x >= 0 && x <= 100 ? x : null; }
+      if (!pos(n)) return t;
+      memory().total = { at: Date.now(), usd: n, vol: pos(d.total_volume && d.total_volume.usd), chg: isNum(d.market_cap_change_percentage_24h_usd) ? d.market_cap_change_percentage_24h_usd : null,
+        btc: pct(p.btc), eth: pct(p.eth), usdt: pct(p.usdt), usdc: pct(p.usdc), coins: pos(d.active_cryptocurrencies), markets: pos(d.markets), asOf: pos(d.updated_at) ? d.updated_at * 1000 : null };
       remember();
-      return n;
-    }).catch(function () { return t ? t.usd : null; });   // the share of all crypto is an extra: without it the card just says less
+      return memory().total;
+    }).catch(function () { return t; });             // the share of all crypto is an extra: without it the card just says less
   }
+  function readTotal() { return readWorld(false).then(function (g) { return g ? g.usd : null; }); }
   function rankOf(c) { return pos(c.market_cap_rank) || Infinity; }
   // Files an answer under each coin's letters and gives back what it held. Of two coins with the same letters the
   // better-ranked one is kept.
@@ -216,11 +269,12 @@
 
   // ---- the cells beside the Ticker box (facts.js draws them)
   var S = window.HuatFacts;
-  var now = null, turn = 0;   // now: { base, coin, total, tried, wait, none, failed, fails }; turn: an answer to an older question is not drawn
+  var now = null, turn = 0;   // now: { base, coin, total, tried, wait, none, failed, fails } for a coin, { market, g, tried, wait, failed, fails } for the whole market; turn: an answer to an older question is not drawn
   var SORRY = 'The coin facts could not be loaded just now: CoinGecko did not answer, most likely because it limits how often one network may ask. They are tried again shortly.';
   var ABOUT = 'CoinGecko\u2019s price is an average over many exchanges, so it can differ a little from the exchange charted below. The rank is the coin\u2019s place by market cap among all the coins CoinGecko tracks.';
   function draw() {
     if (!now || !S) return;
+    if (now.market) { drawMarket(); return; }
     var f = now.coin ? facts(now.coin, now.total) : null;
     if (!f && (now.none || now.failed)) {
       S.show('coin', { message: now.none ? 'CoinGecko lists no coin with the letters ' + now.base + ', so there are no coin facts for this chart.' : SORRY });
@@ -238,10 +292,33 @@
       moves: { label: 'Price change', title: 'How the average price has moved over the last 24 hours, 7 days, 30 days and year.', list: shown.moves }
     });
   }
+  function drawMarket() {
+    if (!now.g && now.failed) { S.show('coin', { message: SORRY }); return; }
+    var f = market(now.g, now.market), late = !!now.g && now.failed, at = f.asOf ? F.time(f.asOf).slice(0, 5) : '';
+    S.show('coin', {
+      head: {
+        name: f.name, tag: f.tag, fresh: at ? 'as of ' + at + (late ? ', not refreshed' : '') : '', freshTitle: late ? SORRY : 'The time of CoinGecko\u2019s figures, on your clock',
+        v: f.value, s: now.g ? f.sub : 'Loading the market figures\u2026',
+        credit: { text: 'Powered by CoinGecko', href: 'https://www.coingecko.com' }, sim: mock,   // the credit in the words CoinGecko's terms ask for
+        title: 'The value of all the coins CoinGecko tracks, added together, in US dollars' + (now.market === 'TOTAL' ? '' : ', less the share of ' + (now.market === 'TOTAL2' ? 'Bitcoin' : 'Bitcoin and Ether') + ': worked out here from CoinGecko\u2019s figures') +
+          '. TradingView works out the series charted below from its own list of coins, so the two differ a little.'
+      },
+      cells: f.cards
+    });
+  }
   function missed(cur) { cur.failed = true; cur.wait = cur.fails++ ? AFTER_ERROR : RETRY; }   // asked once more after a minute, then every five
   function load() {
     var mine = ++turn, cur = now;
     cur.tried = Date.now();
+    if (cur.market) {
+      return readWorld(true).then(function (g) {
+        if (mine !== turn) return;
+        if (g) cur.g = g;
+        if (g && isNum(g.btc) && Date.now() - g.at < TOTAL_AGE) { cur.failed = false; cur.fails = 0; cur.tried = g.at; cur.wait = TOTAL_AGE + 20000; }   // asked again when these are ten minutes old
+        else missed(cur);
+        draw();
+      });
+    }
     return Promise.all([readCoins(cur.base), readTotal()]).then(function (got) {
       var filed = file(got[0]);                      // kept even when the visitor has moved on to another coin meanwhile
       if (mine !== turn) return;
@@ -255,9 +332,19 @@
       draw();
     });
   }
+  function showMarket(whole) {
+    if (now && now.market === whole) return Promise.resolve();
+    var g = mock ? MOCK_WORLD : totalKept();
+    if (g && !isNum(g.btc)) g = null;                // kept for the share of all crypto only: not enough for these cells
+    turn++;
+    now = { market: whole, base: '', g: g, tried: g ? g.at : 0, wait: TOTAL_AGE + 20000, failed: false, fails: 0 };
+    draw();                                          // at once: the last figures if there are any, else the empty frame
+    return g && (mock || Date.now() - g.at < TOTAL_AGE) ? Promise.resolve() : load();
+  }
   function show(tv) {
-    var base = coinOf(tv);
+    var base = coinOf(tv), whole = base ? '' : marketOf(tv);
     if (!S || !document.getElementById('cf')) return Promise.resolve();   // a page without the cells
+    if (whole) return showMarket(whole);
     if (!base) { now = null; turn++; S.hide('coin'); return Promise.resolve(); }
     if (now && now.base === base) return Promise.resolve();   // the same coin on another exchange: nothing new to ask
     var last = known(base), total = totalKept();
@@ -270,5 +357,5 @@
   setInterval(function () { if (due()) load(); }, 15000);
   document.addEventListener('visibilitychange', function () { if (due()) load(); });
 
-  window.HuatCoin = Object.freeze({ coinOf: coinOf, facts: facts, show: show, mock: mock });
+  window.HuatCoin = Object.freeze({ coinOf: coinOf, marketOf: marketOf, facts: facts, market: market, show: show, mock: mock });
 })();
