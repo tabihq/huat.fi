@@ -6,7 +6,8 @@
 
 Only data that may be republished is used:
   - US Treasury daily par yield curve (treasury.gov, official CSV)
-  - Euro reference exchange rates from the European Central Bank, via the Frankfurter API
+  - Euro reference exchange rates from the European Central Bank: via the Frankfurter API for the currency page, and from
+    the ECB's own history file for the currency cells on the Price chart page (data/fx.json)
   - Odds for the coming Federal Reserve decisions: prices from Kalshi's public market-data address, shown with their source
   - If those cannot be read: US Treasury daily bill rates and the effective federal funds rate (Federal Reserve Bank of
     New York) for a rougher estimate of the next decision; meeting dates from the Federal Reserve Board
@@ -27,6 +28,7 @@ import re
 import shutil
 import sys
 import time
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from html.parser import HTMLParser
@@ -776,6 +778,162 @@ def onchain_line(data: dict, now: datetime) -> str:
 # ---------------------------------------------------------------- assemble
 # Pages built around a live table or chart: they use the whole width and height of the screen.
 # The other pages keep a narrower column, which is easier to read.
+# ---------------------------------------------------------------- figures for the cells on the Price chart page
+# Currencies: the European Central Bank's euro foreign exchange reference rates, read from the ECB's own history file
+# (one rate per currency against the euro for every working day since 1999, set around 16:00 Frankfurt time). The
+# site gets a file, data/fx.json, with the last FX_DAYS days of every rate, every rate 5 and 10 years ago, and for
+# every pair of currencies its highest and lowest rate since 1999; the browser works out a pair's figures from that
+# (currency.js), so a visitor's browser asks nobody but this site. The US dollar index is worked out here from the
+# same rates with the index's public formula. The ECB allows free use of its figures when it is named as the source
+# and figures worked out from them are said to be so; the cells say both.
+ECB_HIST = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip"
+ECB_PAGE = "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"
+FX_CACHE = HERE / ".cache" / "fx.json"
+FX_FORMAT = 1                     # goes up when the shape of data/fx.json changes: a kept file of another shape is not used
+FX_FRESH = timedelta(hours=8)     # the rates change once a working day: a kept answer goes out again for this long,
+FX_DUE = timedelta(hours=1)       # but only for an hour while the day's rates are due (a working day from 14:00 UTC, kept ones older)
+FX_DAYS = 400                     # a little over a year of daily rates, for the 52-week figures
+
+
+def _sig(v: float) -> float:
+    return float(f"{v:.6g}")
+
+
+def _years_back(day: str, years: int) -> str:
+    d = date.fromisoformat(day)
+    try:
+        return d.replace(year=d.year - years).isoformat()
+    except ValueError:            # 29 February
+        return d.replace(year=d.year - years, day=28).isoformat()
+
+
+def _extremes(days: list[str], values: list[float | None]) -> list | None:
+    """[highest, its day, lowest, its day, first day] of a series that may have gaps."""
+    hi = lo = first = None
+    for d, v in zip(days, values):
+        if v is None:
+            continue
+        if hi is None:
+            hi = lo = (v, d)
+            first = d
+        elif v > hi[0]:
+            hi = (v, d)
+        elif v < lo[0]:
+            lo = (v, d)
+    return [_sig(hi[0]), hi[1], _sig(lo[0]), lo[1], first] if hi else None
+
+
+def _dollar_index(r: dict, i: int) -> float | None:
+    """The US dollar index on day i by its public formula: six currencies against the dollar with fixed weights
+    (euro 57.6%, yen 13.6%, pound 11.9%, Canadian dollar 9.1%, Swedish krona 4.2%, Swiss franc 3.6%).
+    Every rate in r is per euro, the way the ECB publishes it."""
+    usd, jpy, gbp, cad, sek, chf = (r[c][i] if c in r else None for c in ("USD", "JPY", "GBP", "CAD", "SEK", "CHF"))
+    if None in (usd, jpy, gbp, cad, sek, chf):
+        return None
+    return (50.14348112 * usd ** -0.576 * (jpy / usd) ** 0.136 * (usd / gbp) ** -0.119
+            * (cad / usd) ** 0.091 * (sek / usd) ** 0.042 * (chf / usd) ** 0.036)
+
+
+def fx_figures(raw: bytes, now: datetime) -> dict:
+    """Turns the ECB's history file (a zip holding one CSV: a row per day, newest first, a column per currency with
+    the rate per euro or N/A) into what data/fx.json holds."""
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        rows = list(csv.reader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8")))
+    head = [h.strip() for h in rows[0]]
+    body = sorted((r for r in rows[1:] if r and re.fullmatch(r"\d{4}-\d\d-\d\d", r[0].strip())), key=lambda r: r[0].strip())
+    if len(body) < 300:
+        raise ValueError("the ECB file has too few days")
+    days = [r[0].strip() for r in body]
+    rates: dict[str, list[float | None]] = {}
+    for i, code in enumerate(head):
+        if not re.fullmatch(r"[A-Z]{3}", code):
+            continue
+        col = []
+        for r in body:
+            try:
+                v = float(r[i])
+            except (ValueError, IndexError):
+                v = None
+            col.append(v if v and v > 0 else None)
+        if col[-1] is not None:               # a currency the ECB no longer publishes is left out
+            rates[code] = col
+    if "USD" not in rates:
+        raise ValueError("the ECB file has no dollar rate for its newest day")
+    last = days[-1]
+    first_kept = (date.fromisoformat(last) - timedelta(days=FX_DAYS)).isoformat()
+    start = next(i for i, d in enumerate(days) if d >= first_kept)
+
+    def on(day: str) -> int:                  # the last day on or before this one
+        return max(i for i, d in enumerate(days) if d <= day)
+
+    back = {}
+    for label, years in (("5y", 5), ("10y", 10)):
+        i = on(_years_back(last, years))
+        back[label] = {"day": days[i], "rates": {c: v[i] for c, v in rates.items() if v[i] is not None}}
+    ones = [1.0] * len(days)
+    codes = sorted([*rates, "EUR"])
+    extremes = {}
+    for n, a in enumerate(codes):             # A/B, A before B in the alphabet: how many B one A buys
+        for b in codes[n + 1:]:
+            ra, rb = rates.get(a, ones), rates.get(b, ones)
+            found = _extremes(days, [y / x if x is not None and y is not None else None for x, y in zip(ra, rb)])
+            if found:
+                extremes[f"{a}/{b}"] = found
+    dxy = [_dollar_index(rates, i) for i in range(len(days))]
+    dxy_back = {k: dxy[on(b["day"])] for k, b in back.items()}
+    return {
+        "v": FX_FORMAT, "source": "European Central Bank, euro foreign exchange reference rates", "page": ECB_PAGE,
+        "last": last, "fetched": now.isoformat(timespec="seconds"),
+        "days": days[start:],
+        "rates": {c: v[start:] for c, v in rates.items()},
+        "back": back,
+        "extremes": extremes,
+        "dxy": {"v": [None if v is None else round(v, 3) for v in dxy[start:]],
+                "back": {k: round(v, 3) for k, v in dxy_back.items() if v is not None},
+                "extremes": _extremes(days, dxy)},
+    }
+
+
+def fx_facts(now: datetime, offline: bool = False) -> tuple[dict | None, bool]:
+    """The currency figures for data/fx.json, and whether they were fetched just now. The last answer is kept in
+    .cache and goes out again for FX_FRESH (FX_DUE while new rates are due); when the ECB cannot be reached, the kept
+    one goes out however old it is."""
+    kept = None
+    try:
+        kept = json.loads(FX_CACHE.read_text(encoding="utf-8"))
+        if kept.get("v") != FX_FORMAT:
+            kept = None
+    except (OSError, ValueError, AttributeError):
+        pass
+    if offline:
+        return kept, False
+    if kept:
+        due = now.weekday() < 5 and now.hour >= 14 and kept["last"] < now.date().isoformat()
+        if now - datetime.fromisoformat(kept["fetched"]) < (FX_DUE if due else FX_FRESH):
+            return kept, False
+    try:
+        r = requests.get(ECB_HIST, headers=UA, timeout=60)
+        r.raise_for_status()
+        data = fx_figures(r.content, now)
+    except Exception as e:   # the cells then say the figures are missing; the rest of the site is built all the same
+        print(f"Currency figures: not refreshed ({type(e).__name__}: {e})")
+        return kept, False
+    FX_CACHE.parent.mkdir(exist_ok=True)
+    FX_CACHE.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    print(f"Currency figures: ECB rates of {data['last']} for {len(data['rates'])} currencies")
+    return data, True
+
+
+def write_data(out: Path, files: dict):
+    """The figures the build makes for the pages' scripts (data/fx.json and so on). A part that could not be made is
+    left out, and the script that wanted it says so on the page."""
+    folder = out / "data"
+    folder.mkdir(exist_ok=True)
+    for name, content in files.items():
+        if content is not None:
+            (folder / name).write_text(json.dumps(content, separators=(",", ":")), encoding="utf-8")
+
+
 WIDE = {"index.html", "chart.html", "screener.html", "calendar.html", "research.html", "trade.html", "portfolio.html"}
 TOKENS_FILE = HERE / ".cache" / "tokens.json"   # the data of the last full build, kept for --offline
 
@@ -863,6 +1021,8 @@ def main():
         if not os.environ.get("GITHUB_ACTIONS"):   # on your own computer only: lets --offline rebuild without downloading
             TOKENS_FILE.parent.mkdir(exist_ok=True)
             TOKENS_FILE.write_text(json.dumps({"tokens": tokens, "curve_date": curve_date, "built": built}, ensure_ascii=False), encoding="utf-8")
+    fx, fx_fetched = fx_facts(now, args.offline)
+    cache_changed = cache_changed or fx_fetched
     if OUT.exists() and not args.only:
         shutil.rmtree(OUT)
     # the main pages, then the beta copy if there is one: (where the pages come from, where they go, address, tab name, its pages)
@@ -873,6 +1033,7 @@ def main():
     for src, out, url, tab, pages in sets:
         out.mkdir(parents=True, exist_ok=True)
         copy_assets(src, out)
+        write_data(out, {"fx.json": fx})
         for file, _, title in pages:
             if args.only and file not in args.only:
                 continue

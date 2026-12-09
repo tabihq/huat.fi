@@ -169,8 +169,8 @@ test('the Chart page', async function (t) {
   t.eq(d.querySelectorAll('script[src*="tradingview"]').length, 0, 'a test page loads nothing from TradingView');
   w.HuatTapeShow('COINBASE:ETHUSD'); await wait(150);
   t.eq([id('cf-name').textContent, texts('#cf-cards .card:not(.cf-id) > .s')[3]], ['Ethereum', 'no maximum supply'], 'a coin clicked in the price tape replaces the first');
-  submit('fx:eurusd'); await wait(150);
-  t.eq([box.hidden, main.style.getPropertyValue('--cf-h')], [true, '0px'], 'a currency pair has no cells');
+  submit('fx_idc:usdrub'); await wait(150);
+  t.eq([box.hidden, main.style.getPropertyValue('--cf-h')], [true, '0px'], 'a name that is no coin, company or ECB currency pair has no cells');
   t.ok(d.querySelector('.widget').offsetHeight >= chart, 'and the chart has its height back');
   submit('kraken:zzzusd'); await wait(150);
   t.eq([box.hidden, id('cf-cards').hidden, id('cf-msg').hidden, /ZZZ/.test(id('cf-msg').textContent)], [false, true, false, true], 'a coin with no figures gets one line that says so');

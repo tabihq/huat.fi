@@ -86,7 +86,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         plain = path.split("?")[0].split("#")[0]
         for prefix, folder in LOCAL.items():
             if plain.startswith(prefix):
-                return str(folder / plain[len(prefix):].replace("..", ""))
+                rest = plain[len(prefix):].replace("..", "")
+                if prefix == "/_dev/" and rest.startswith("data/") and not (folder / rest).exists():
+                    return str(SITE / "beta" / rest)   # figures that build.py makes (data/fx.json): those of the last build
+                return str(folder / rest)
         full = super().translate_path(path)
         if not os.path.exists(full) and os.path.isfile(full + ".html"):
             return full + ".html"
