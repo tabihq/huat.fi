@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Paper account: perps</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>Paper account: perps</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script src="/_src/paper.js"></script>
+<script>
+// Everything here runs on a made-up market, a made-up storage and a made-up clock. All prices and rates are invented.
+window.TEST_LIMIT = 60000;
+var H = 3600000, MINUTE = 60000;
+var TUE = Date.UTC(2026, 11, 8, 15);
+var KEY = 'huat.beta.paper.1', PKEY = KEY + '.perps';
+var INST = {
+  NVDA: { sym: 'NVDA', name: 'NVIDIA Corp', cls: 'stock', priceDp: 2, qtyDp: 8 },
+  BTC: { sym: 'BTC', name: 'Bitcoin', cls: 'crypto', priceDp: 1, qtyDp: 8 }
+};
+function Q(sym, bid, ask) { return { sym: sym, bid: bid, ask: ask, last: ask, mark: (bid + ask) / 2, open: ask, tradable: true, why: '', time: 0 }; }
+// A perp quote: bid, ask, mark, and the funding rate per hour (index is the mark unless given).
+function PQ(sym, bid, ask, mark, rate, index) { return { sym: sym, bid: bid, ask: ask, mark: mark, index: index || mark, rate: rate === undefined ? 0 : rate, tradable: true }; }
+function flat(sym, price, rate) { return PQ(sym, price, price, price, rate); }
+function C(t, o, h, l, c) { return { t: t, o: o, h: h, l: l, c: c, v: 1 }; }
+function world(shared) {
+  var w = shared || { t: TUE, mem: {}, quotes: {}, candles: {}, calls: [], fail: false, mock: false };
+  w.storage = w.storage || {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(w.mem, k) ? w.mem[k] : null; },
+    setItem: function (k, v) { w.mem[k] = String(v); },
+    removeItem: function (k) { delete w.mem[k]; }
+  };
+  w.market = w.market || {
+    get mock() { return w.mock; },
+    find: function (s) { return INST[String(s).toUpperCase()] || null; },
+    quote: function (s) { return w.quotes[s] ? Promise.resolve(w.quotes[s]) : Promise.reject(new Error('No price.')); },
+    candles: function (s, m, since) {
+      w.calls.push({ sym: s, minutes: m, since: since });
+      return w.fail ? Promise.reject(new Error('offline')) : Promise.resolve(w.candles[s] || []);
+    },
+    watch: function () { return function () {}; },
+    status: function () { return { state: 'live' }; }
+  };
+  var eng = HuatPaper._make({ storage: w.storage, market: w.market, now: function () { return w.t; }, locks: null });
+  return shared ? eng : (w.eng = eng, w);
+}
+function open(w, sym, side, qty, price, lev) { return w.eng.perps.place({ sym: sym, side: side, type: 'market', qty: qty, lev: lev }, flat(sym, price)); }
+
+test('the sums, worked by hand', function (t) {
+  var m = HuatPaper.perps.math;
+  t.eq(m.margin(1, 40000, 10), 4000, 'margin: value divided by leverage');
+  t.eq(m.margin(-2.5, 100, 4), 62.5, 'a short needs the same margin');
+  t.eq([m.liq(1, 40000, 1), m.liq(1, 40000, 2), m.liq(1, 40000, 10), m.liq(1, 40000, 50)], [20000, 30000, 38000, 39600], 'a long ends 1/(2 x leverage) below its entry');
+  t.eq([m.liq(-1, 40000, 1), m.liq(-1, 40000, 2), m.liq(-1, 40000, 10), m.liq(-1, 40000, 50)], [60000, 50000, 42000, 40400], 'a short ends as far above');
+  t.eq([m.pnl(1, 40000, 41000), m.pnl(-1, 40000, 41000), m.pnl(-0.5, 100, 90)], [1000, -1000, 5], 'result: size times the price change, turned round for a short');
+  t.near(m.funding(1, 0.0001, 40000, H), 4, 1e-9, 'a long pays 4 an hour at 0.01% on 40,000');
+  t.near(m.funding(-1, 0.0001, 40000, H), -4, 1e-9, 'the short receives it');
+  t.near(m.funding(2, -0.0002, 100, H / 2), -0.02, 1e-9, 'a rate below zero pays the long, pro rata for the time');
+  t.near(m.funding(1, 0.9, 100, H), 0.5, 1e-9, 'the rate is held to 0.5% an hour');
+  t.eq([m.fee(1, 40000, false), m.fee(-1, 40000, true)], [20, 8], 'fee: 0.05% at once, 0.02% after waiting');
+  t.eq(HuatPaper.perps.RULES.maxLev, 50, 'leverage up to 50x');
+  var text = HuatPaper.perps.RULES.text.join(' ');
+  ['Leverage is', 'Margin is', 'The liquidation price is', 'Funding is', 'not Kraken'].forEach(function (s) { t.ok(text.indexOf(s) >= 0, 'the rules explain: ' + s); });
+});
+
+test('opening a 10x long sets margin aside and nothing else', function (t) {
+  var w = world(), e = w.eng;
+  var c = e.perps.check({ sym: 'BTC', side: 'buy', type: 'market', qty: 1, lev: 10 }, PQ('BTC', 39990, 40000, 39995, 0.0001, 40000));
+  t.ok(c.ok, 'the ticket is fine');
+  t.eq([c.est.price, c.est.notional, c.est.margin, c.est.fee, c.est.liq, c.est.movePct], [40000, 40000, 4000, 20, 38000, 5], 'ticket: fills at the ask, margin, fee, liquidation price');
+  t.near(c.est.fundingHour, 4, 1e-9, 'ticket: funding per hour');
+  t.eq(e.perps.state().positions, {}, 'checking changes nothing');
+  var r = e.perps.place({ sym: 'BTC', side: 'buy', type: 'market', qty: 1, lev: 10 }, PQ('BTC', 39990, 40000, 39995, 0, 40000));
+  t.ok(r.ok && r.fills.length === 1, 'filled');
+  t.eq([r.fills[0].price, r.fills[0].fee, r.fills[0].pnl, r.fills[0].how], [40000, 20, 0, 'live'], 'the fill');
+  var p = e.perps.state().positions.BTC;
+  t.eq([p.qty, p.entry, p.lev, p.margin], [1, 40000, 10, 4000], 'the position');
+  t.eq(e.account().cash, 100000, 'the account text itself is untouched');
+  t.eq(JSON.parse(w.mem[KEY]).perps, undefined, 'nothing about perps inside the account');
+  t.ok(typeof w.mem[PKEY] === 'string', 'the perps part is stored beside it');
+  var v = e.value({}, { BTC: flat('BTC', 40000) });
+  t.eq([v.cash, v.nav, v.perps.margin, v.perps.unrealized, v.perps.fees], [95980, 99980, 4000, 0, 20], 'cash is down by margin and fee, the account only by the fee');
+  t.eq(v.buyingPower, 191960, 'spot buying power shrinks by what perps hold back');
+  t.eq(e.perps.avail(), 95980, 'free for more margin');
+  v = e.value({}, { BTC: flat('BTC', 41000) });
+  t.eq([v.nav, v.perps.unrealized, v.perps.rows[0].pnl, v.perps.rows[0].pnlPct, v.perps.rows[0].liq, v.perps.rows[0].side], [100980, 1000, 1000, 25, 38000, 'long'], 'at a mark of 41,000 the result is +1,000, 25% of the margin');
+  t.near(v.byClass.cash.value + v.byClass.crypto.value, v.nav, 0.001, 'the classes add up to the account');
+});
+
+test('closing gives the result to cash; a short gains when the price falls', function (t) {
+  var w = world(), e = w.eng, r;
+  open(w, 'BTC', 'buy', 1, 40000, 10);
+  r = e.perps.close('BTC', PQ('BTC', 41000, 41010, 41005));
+  t.eq([r.ok, r.fills[0].price, r.fills[0].pnl, r.fills[0].fee], [true, 41000, 1000, 20.5], 'a long closes at the bid');
+  t.eq(e.perps.state().positions, {}, 'flat');
+  var v = e.value({});
+  t.eq([v.cash, v.nav, v.perps.realized, v.perps.fees, v.perps.margin], [100959.5, 100959.5, 1000, 40.5, 0], 'profit less the two fees is in the cash');
+  open(w, 'BTC', 'sell', 2, 40000, 10);
+  t.eq(e.perps.state().positions.BTC.qty, -2, 'a short has a size below zero');
+  t.eq(e.value({}, { BTC: flat('BTC', 39000) }).perps.rows[0].pnl, 2000, 'a short gains 2,000 when the price falls 1,000');
+  t.eq(e.value({}, { BTC: flat('BTC', 39000) }).perps.rows[0].liq, 42000, 'and ends at 42,000');
+  r = e.perps.place({ sym: 'BTC', side: 'buy', type: 'market', qty: 0.5 }, flat('BTC', 39000));
+  t.eq([r.fills[0].pnl, e.perps.state().positions.BTC.qty, e.perps.state().positions.BTC.margin], [500, -1.5, 6000], 'closing a quarter releases a quarter of the margin');
+  r = e.perps.place({ sym: 'BTC', side: 'buy', type: 'market', qty: 2.5, lev: 3 }, flat('BTC', 39000));
+  var p = e.perps.state().positions.BTC;
+  t.eq([r.fills[0].pnl, p.qty, p.entry, p.lev, p.margin], [1500, 1, 39000, 10, 3900], 'a larger order closes the short and opens a long with what is left, at the position\'s leverage');
+  t.eq(e.perps.close('SOL', flat('SOL', 100)).ok, false, 'nothing to close on another contract');
+});
+
+test('what is refused', function (t) {
+  var w = world(), e = w.eng, q = flat('BTC', 40000);
+  function err(d, quote) { var c = e.perps.check(d, quote === undefined ? q : quote); return c.ok ? '' : c.errors[0]; }
+  t.ok(/free money/.test(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 3, lev: 1 })), 'more margin than the account has');
+  t.eq(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 3, lev: 2 }), '', 'the same size at 2x fits');
+  t.ok(/leverage/.test(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 1, lev: 51 })), 'above 50x');
+  t.ok(/leverage/.test(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 1, lev: 2.5 })), 'not a whole number');
+  t.ok(/leverage/.test(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 1 })), 'no leverage');
+  t.ok(/no live price/.test(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 1, lev: 5 }, null)), 'no quote');
+  t.ok(/no live price/.test(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 1, lev: 5 }, flat('SOL', 100))), 'another contract\'s quote');
+  t.ok(/size/.test(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 0, lev: 5 })), 'no size');
+  t.ok(/at least/.test(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 0.00001, lev: 5 })), 'worth less than a dollar');
+  var shut = flat('BTC', 40000); shut.tradable = false;
+  t.ok(/cannot trade/.test(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 1, lev: 5 }, shut)), 'a suspended contract');
+  var whole = flat('BTC', 40000); whole.qtyDp = 2;
+  t.ok(/decimals/.test(err({ sym: 'BTC', side: 'buy', type: 'market', qty: 0.001, lev: 5 }, whole)), 'finer than the contract allows');
+  t.eq(e.perps.place({ sym: 'BTC', side: 'buy', type: 'market', qty: 3, lev: 1 }, q).ok, false, 'place refuses too');
+  t.eq([e.perps.state().positions, w.mem[PKEY]], [{}, undefined], 'and a refused order leaves no trace');
+  t.ok(e.perps.check({ sym: 'BTC', side: 'buy', type: 'market', qty: 1, lev: 20 }, q).warnings.join(' ').indexOf('2.5%') >= 0, 'a warning says how small a move ends a 20x position');
+});
+
+test('liquidation on the mark price, never costing more than the margin', function (t) {
+  var w = world(), e = w.eng, f;
+  open(w, 'BTC', 'buy', 1, 40000, 10);
+  t.eq(e.perps.onQuote(PQ('BTC', 37000, 37010, 38000.5)), [], 'bid far below, but the mark is above 38,000: nothing happens');
+  f = e.perps.onQuote(PQ('BTC', 38100, 38110, 38000));
+  t.eq([f.length, f[0].how, f[0].price, f[0].pnl, f[0].fee, f[0].side], [1, 'liquidated', 38000, -2000, 0, 'sell'], 'closed at the mark when it reaches the price; half the margin is lost');
+  t.eq(e.perps.state().positions, {}, 'the position is gone');
+  t.eq(e.value({}).nav, 97980, 'the account lost 2,000 and the opening fee');
+  t.ok(/Liquidated: the BTC long/.test(e.perps.state().notes[0].text), 'the activity says so in words');
+  // a short, and a mark that jumps far past the price
+  open(w, 'BTC', 'sell', 1, 40000, 10);
+  f = e.perps.onQuote(flat('BTC', 60000));
+  t.eq([f[0].how, f[0].pnl, f[0].side], ['liquidated', -4000, 'buy'], 'a jump of 20,000 against a 4,000 margin costs 4,000, not 20,000');
+  t.eq(e.value({}).nav, 93960, 'the account is down by the margin and the fee');
+  // 50x: one percent is enough
+  open(w, 'BTC', 'buy', 1, 40000, 50);
+  t.eq(e.perps.onQuote(flat('BTC', 39601)), [], '50x holds at 39,601');
+  t.eq(e.perps.onQuote(flat('BTC', 39600))[0].pnl, -400, 'and ends at 39,600 with half of its 800 margin');
+  // 1x
+  open(w, 'BTC', 'buy', 1, 40000, 1);
+  t.eq(e.perps.onQuote(flat('BTC', 20001)), [], '1x holds until the price has halved');
+  t.eq(e.perps.onQuote(flat('BTC', 15000))[0].pnl, -25000, 'and a gap below is still the mark price, well inside its 40,000 margin');
+});
+
+test('a waiting order that would close the liquidated position is cancelled with it', function (t) {
+  var w = world(), e = w.eng;
+  open(w, 'BTC', 'buy', 1, 40000, 10);
+  var r = e.perps.place({ sym: 'BTC', side: 'sell', type: 'limit', qty: 1, limit: 45000 }, flat('BTC', 40000));
+  t.eq([r.ok, r.order.reserve, e.perps.state().orders.length], [true, 0, 1], 'a take-profit waits and holds nothing back');
+  e.perps.onQuote(flat('BTC', 38000));
+  t.eq([e.perps.state().positions, e.perps.state().orders], [{}, []], 'both are gone');
+});
+
+test('funding: longs pay when the rate is above zero, counted as time passes', function (t) {
+  var w = world(), e = w.eng;
+  open(w, 'BTC', 'buy', 1, 40000, 10);
+  w.t += 30000;
+  e.perps.onQuote(flat('BTC', 40000, 0.0001));
+  t.eq(e.perps.state().funding, 0, 'nothing is written within the minute');
+  t.near(e.value({}).perps.rows[0].funding, 0.03, 0.005, 'but the row already shows it growing');
+  w.t += 30000;
+  e.perps.onQuote(flat('BTC', 40000, 0.0001));
+  t.near(e.perps.state().funding, 4 / 60, 1e-6, 'after a minute: 4 an hour, one sixtieth of it');
+  var w2 = world(), e2 = w2.eng, i;
+  open(w2, 'BTC', 'sell', 2, 40000, 10);
+  for (i = 0; i < 60; i++) { w2.t += MINUTE; e2.perps.onQuote(flat('BTC', 40000, 0.0001)); }
+  t.near(e2.perps.state().funding, -8, 1e-4, 'a short of 2 receives 8 over an hour');
+  t.near(e2.perps.state().positions.BTC.funding, -8, 1e-4, 'kept per position too');
+  t.eq(e2.value({}).nav, 100000 - 40 + 8, 'and it is in the account: fee paid, funding received');
+  for (i = 0; i < 30; i++) { w2.t += MINUTE; e2.perps.onQuote(flat('BTC', 40000, -0.0002)); }
+  t.near(e2.perps.state().funding, 0, 1e-4, 'a rate below zero makes the short pay: 16 an hour for half an hour');
+});
+
+test('limit orders wait, hold margin back and fill when the other side reaches them', function (t) {
+  var w = world(), e = w.eng, r, f;
+  r = e.perps.place({ sym: 'BTC', side: 'buy', type: 'limit', qty: 1, limit: 39000, lev: 10 }, PQ('BTC', 39990, 40000, 39995));
+  t.eq([r.ok, r.fills.length, r.order.reserve], [true, 0, 3907.8], 'it waits and holds back margin and fee');
+  t.eq(e.perps.avail(), 96092.2, 'that money is not free');
+  t.eq(e.value({}).nav, 100000, 'the account is worth the same');
+  t.eq(e.perps.onQuote(PQ('BTC', 39000, 39010, 39005)), [], 'ask above the limit: nothing');
+  f = e.perps.onQuote(PQ('BTC', 38980, 38990, 38985));
+  t.eq([f.length, f[0].price, f[0].fee, f[0].how], [1, 38990, 7.8, 'live'], 'fills at the ask once it is at or below the limit, with the lower fee');
+  t.eq([e.perps.state().orders, e.perps.state().positions.BTC.margin], [[], 3899], 'the order is gone and the position has its margin');
+  r = e.perps.place({ sym: 'BTC', side: 'buy', type: 'limit', qty: 1, limit: 41000, lev: 10 }, PQ('BTC', 39990, 40000, 39995));
+  t.eq([r.fills.length, r.fills[0].price, r.fills[0].fee], [1, 40000, 20], 'a limit already through the ask fills at once at the ask');
+  r = e.perps.place({ sym: 'BTC', side: 'sell', type: 'limit', qty: 5, limit: 50000 }, flat('BTC', 40000));
+  t.ok(e.perps.cancel(r.order.id).ok, 'cancel');
+  t.eq([e.perps.state().orders, e.perps.cancel(r.order.id).ok], [[], false], 'gone, and cannot be cancelled twice');
+});
+
+test('time away: liquidation and waiting orders are judged on spot candles, funding at the rate on return', async function (t) {
+  var w = world(), e = w.eng, r;
+  open(w, 'BTC', 'buy', 1, 40000, 10);
+  w.candles.BTC = [C(TUE + H, 40000, 40100, 39000, 39500), C(TUE + 2 * H, 39500, 39600, 38500, 39000), C(TUE + 3 * H, 39000, 40500, 38900, 40400)];
+  w.t = TUE + 5 * H;
+  t.eq(e.perps.onQuote(flat('BTC', 30000, 0.0001)), [], 'the first price after five hours away closes nothing by itself');
+  r = await e.perps.catchUp();
+  t.eq([r.fills, e.perps.state().positions.BTC.qty], [[], 1], 'the candles never reached 38,000: the position is still there');
+  t.eq(w.calls[0].sym, 'BTC', 'the spot history of the same coin was asked for');
+  e.perps.onQuote(flat('BTC', 40400, 0.0001));
+  t.near(e.perps.state().funding, 20.2, 1e-6, 'funding for the five hours at the rate and index on return');
+  t.ok(/estimate/.test(e.perps.state().notes[0].text) && /paid \$20.20/.test(e.perps.state().notes[0].text), 'and the activity calls it an estimate');
+
+  var w2 = world(), e2 = w2.eng;
+  open(w2, 'BTC', 'buy', 1, 40000, 10);
+  e2.perps.place({ sym: 'BTC', side: 'sell', type: 'limit', qty: 1, limit: 45000 }, flat('BTC', 40000));
+  w2.candles.BTC = [C(TUE - H, 40000, 40000, 30000, 40000), C(TUE + H, 40000, 40100, 39000, 39500), C(TUE + 2 * H, 39500, 39600, 37000, 37500), C(TUE + 3 * H, 37500, 46000, 37000, 45500)];
+  w2.t = TUE + 5 * H;
+  r = await e2.perps.catchUp();
+  t.eq([r.fills.length, r.fills[0].how, r.fills[0].price, r.fills[0].pnl, r.fills[0].time], [1, 'liquidated-away', 38000, -2000, TUE + 2 * H], 'a low of 37,000 liquidates at the liquidation price; the candle from before the position counts for nothing');
+  t.eq([e2.perps.state().positions, e2.perps.state().orders], [{}, []], 'and its take-profit never fills afterwards');
+  t.ok(/while this page was closed/.test(r.notes.join(' ')), 'the note says it happened while away');
+
+  var w3 = world(), e3 = w3.eng;
+  open(w3, 'BTC', 'sell', 1, 40000, 10);
+  w3.candles.BTC = [C(TUE + H, 43000, 43500, 42500, 43000)];
+  w3.t = TUE + 2 * H;
+  r = await e3.perps.catchUp();
+  t.eq([r.fills[0].price, r.fills[0].pnl], [43000, -3000], 'a short that opens past its price is closed at that open');
+  t.eq(e3.value({}).nav, 100000 - 20 - 3000, 'still inside the margin');
+
+  var w4 = world(), e4 = w4.eng;
+  e4.perps.place({ sym: 'BTC', side: 'buy', type: 'limit', qty: 1, limit: 39000, lev: 10 }, flat('BTC', 40000));
+  w4.candles.BTC = [C(TUE + H, 39500, 39600, 38800, 39200), C(TUE + 2 * H, 39200, 39300, 36000, 39000)];
+  w4.t = TUE + 4 * H;
+  r = await e4.perps.catchUp();
+  t.eq([r.fills.length, r.fills[0].how, r.fills[0].price, r.fills[0].fee, r.fills[1].how, r.fills[1].price], [2, 'history', 39000, 7.8, 'liquidated-away', 37050], 'a waiting buy fills at its limit, and the next candle liquidates what it opened');
+
+  var w5 = world(), e5 = w5.eng;
+  open(w5, 'BTC', 'buy', 1, 40000, 10);
+  open(w5, 'SOL', 'buy', 10, 100, 5);
+  w5.fail = true; w5.t = TUE + 3 * H;
+  r = await e5.perps.catchUp();
+  t.ok(r.fills.length === 0 && /could not be checked/.test(r.notes[0]), 'no history: positions are left as they were, with a note');
+  w5.fail = false; w5.t += 3 * H;
+  r = await e5.perps.catchUp();
+  t.ok(/no spot price history for SOL/.test(r.notes.join(' ')), 'a perp without a spot market here is not checked, and that is said');
+});
+
+test('accounts from before perps, and pages that know nothing about them', async function (t) {
+  var w = world(), e = w.eng;
+  w.quotes.NVDA = Q('NVDA', 99.9, 100);
+  await e.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 10 });
+  var before = w.mem[KEY];
+  t.eq(Object.keys(w.mem), [KEY], 'a spot-only account stores one text and no perps part');
+  var e2 = world(w);
+  t.eq(e2.account(), JSON.parse(before), 'it loads unchanged');
+  t.eq([e2.perps.state().positions, e2.value({}).perps.rows, e2.value({}).cash], [{}, [], 99000], 'with no perps and the same cash');
+  t.eq(w.mem[KEY], before, 'and reading it wrote nothing new');
+  open(w, 'BTC', 'buy', 1, 40000, 10);
+  // an older page rewrites the account from the fields it knows: the perps part is beside it and survives
+  w.mem[KEY] = JSON.stringify(JSON.parse(w.mem[KEY]));
+  await e.place({ sym: 'NVDA', side: 'buy', type: 'market', qty: 1 });
+  t.eq(world(w).perps.state().positions.BTC.margin, 4000, 'the position is still there after spot trades');
+  // another account under the same key: the perps part is not its own and is left out
+  var other = world(); other.mem[PKEY] = w.mem[PKEY];
+  t.eq([other.eng.perps.state().positions, other.eng.value({}).nav], [{}, 100000], 'a perps part with another account\'s id is ignored');
+  w.mem[PKEY] = '{"v":1,"acct":';
+  t.eq(world(w).perps.state().positions, {}, 'a damaged perps part reads as none, and the account still loads');
+  w.mock = true;
+  var em = world(w);
+  em.perps.place({ sym: 'BTC', side: 'buy', type: 'market', qty: 1, lev: 10 }, flat('BTC', 40000));
+  t.ok(typeof w.mem['huat.beta.paper.mock.perps'] === 'string', 'simulated prices keep their perps apart from the real paper account');
+});
+
+test('backup round trip, import and reset', function (t) {
+  var w = world(), e = w.eng;
+  t.eq(JSON.parse(e.exportText()).perps, undefined, 'a backup without perps has no perps part');
+  open(w, 'BTC', 'buy', 1, 40000, 10);
+  open(w, 'SOL', 'sell', 100, 100, 20);
+  e.perps.place({ sym: 'BTC', side: 'buy', type: 'limit', qty: 0.5, limit: 35000 }, flat('BTC', 40000));
+  w.t += MINUTE; e.perps.onQuote(flat('BTC', 40000, 0.0001));
+  var text = e.exportText(), was = e.perps.state();
+  var w2 = world(), e2 = w2.eng;
+  t.eq(e2.importText(text), { ok: true, error: '' }, 'the backup is taken');
+  t.eq(e2.perps.state(), was, 'positions, waiting order, fills and funding arrive as they were');
+  t.eq(e2.value({}).nav, e.value({}).nav, 'and the account is worth the same');
+  t.eq(world(w2).perps.state(), was, 'and they were saved');
+  var data = JSON.parse(text); data.perps.acct = 'someone-else';
+  t.ok(/perps part/.test(world().eng.importText(JSON.stringify(data)).error), 'a backup whose perps belong to another account is refused whole');
+  data = JSON.parse(text); data.perps.positions.BTC.lev = 500;
+  t.ok(/perps part/.test(world().eng.importText(JSON.stringify(data)).error), 'so is one with a leverage outside the rules');
+  delete data.perps;
+  t.ok(e2.importText(JSON.stringify(data)).ok, 'a backup without perps is taken');
+  t.eq([e2.perps.state().positions, e2.perps.state().fills, world(w2).perps.state().positions], [{}, [], {}], 'and it replaces the perps that were there');
+  e.reset();
+  t.eq([e.perps.state().positions, e.perps.state().orders, e.value({}).nav, world(w).perps.state().fills], [{}, [], 100000, []], 'reset starts the perps again too');
+});
+
+test('two tabs share the perps and count funding once', function (t) {
+  var w = world(), a = w.eng, b = world(w), seen = [];
+  b.account();
+  b.on(function (acct, ev) { seen.push(ev.type); });
+  open(w, 'BTC', 'buy', 1, 40000, 10);
+  b._storage(PKEY);
+  t.eq(seen, ['sync'], 'the other tab hears of it');
+  t.eq(b.perps.state(), a.perps.state(), 'and sees the same position');
+  w.t += MINUTE;
+  a.perps.onQuote(flat('BTC', 40000, 0.0001));
+  b.perps.onQuote(flat('BTC', 40000, 0.0001));
+  t.near(b.perps.state().funding, 4 / 60, 1e-6, 'one minute of funding, not two');
+  var fa = a.perps.onQuote(flat('BTC', 38000)), fb = b.perps.onQuote(flat('BTC', 38000));
+  t.eq([fa.length, fb.length, b.perps.state().fills.length], [1, 0, 2], 'a liquidation happens once');
+});
+
+test('attach follows the contracts that have a position or a waiting order', async function (t) {
+  var w = world(), e = w.eng, watching = [];
+  var feed = { watch: function (syms, fn) { var x = { syms: syms.slice(), fn: fn }; watching.push(x); return function () { watching = watching.filter(function (y) { return y !== x; }); }; } };
+  var stop = e.perps.attach(feed);
+  await new Promise(function (ok) { setTimeout(ok, 10); });
+  t.eq(watching.length, 0, 'nothing open: nothing is followed');
+  open(w, 'BTC', 'buy', 1, 40000, 10);
+  e.perps.place({ sym: 'SOL', side: 'buy', type: 'limit', qty: 10, limit: 90, lev: 5 }, flat('SOL', 100));
+  t.eq(watching.map(function (x) { return x.syms; }), [['BTC', 'SOL']], 'both contracts are followed');
+  watching[0].fn(flat('BTC', 38000));
+  t.eq([e.perps.state().positions, watching.map(function (x) { return x.syms; })], [{}, [['SOL']]], 'a price from the feed liquidates, and the watch narrows');
+  stop();
+  t.eq(watching.length, 0, 'stopped');
+});
+</script>
+</html>
