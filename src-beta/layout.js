@@ -58,7 +58,11 @@ window.HuatRows = (function () {
   var Rows = window.HuatRows, root = document.querySelector('[data-layout]');
   if (!root || !/^[a-z]{1,20}$/.test(root.getAttribute('data-layout') || '')) return;
   var KEY = 'huat.beta.layout.' + root.getAttribute('data-layout') + '.1', COLS = 12, MINW = 2, MINH = 120, MAXH = 1600;
-  var tiles = Array.prototype.slice.call(root.querySelectorAll('[data-id]')).filter(function (t) { return /^[a-z0-9-]{1,30}$/.test(t.getAttribute('data-id')); });
+  // Only the panels themselves: a switch drawn inside a panel may carry data-id too, and may be there before this script runs.
+  var tiles = Array.prototype.slice.call(root.querySelectorAll('[data-id]')).filter(function (t) {
+    var outer = t.parentNode.closest('[data-id]');
+    return /^[a-z0-9-]{1,30}$/.test(t.getAttribute('data-id')) && !(outer && root.contains(outer));
+  });
   if (!tiles.length) return;
   function int(text, usual) { var n = parseInt(text, 10); return isFinite(n) ? n : usual; }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }

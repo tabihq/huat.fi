@@ -67,7 +67,7 @@ test('a wider panel takes width from its row and stays where it is', async funct
   editButton().click(); await wait(80);
   function top(id) { return Math.round(tile(id).getBoundingClientRect().top); }
   function lw(id) { return Number(tile(id).style.getPropertyValue('--lw')); }
-  var mates = R.rowOf(tile('chart'), Array.prototype.slice.call(d.querySelectorAll('[data-id]'))).map(function (x) { return x.getAttribute('data-id'); });
+  var mates = R.rowOf(tile('chart'), Array.prototype.slice.call(d.querySelectorAll('[data-id][data-w]'))).map(function (x) { return x.getAttribute('data-id'); });
   t.ok(mates.length > 1 && mates.indexOf('chart') >= 0, 'the chart shares its row: ' + mates.join(', '));
   var tops = mates.map(top), sum = mates.reduce(function (n, id) { return n + lw(id); }, 0), was = lw('chart');
   act('chart', 'wide'); act('chart', 'wide'); await wait(80);
@@ -96,6 +96,22 @@ test('the other desk pages have it too', async function (t) {
     t.eq([root().classList.contains('lay-on'), d.querySelectorAll('.cover').length], [true, p[1]], p[0].split('&')[0] + ': panels can be edited');
     editButton().click(); await wait(50);
     t.ok(!root().classList.contains('lay-on'), p[0].split('&')[0] + ': and nothing changes without an edit');
+  }
+  t.eq(Pages.errors, [], 'no script errors on the pages');
+});
+test('buttons inside a panel are never taken for panels', async function (t) {
+  // The pages draw small switches that also carry data-id. Sometimes they are on the page before the layout script starts;
+  // here the script is started once more on the finished page, which is that case every time.
+  for (var p of [['trade', 6], ['portfolio', 6], ['research', 6], ['screener', 2]]) {
+    localStorage.removeItem('huat.beta.layout.' + p[0] + '.1');
+    w = await Pages.open('/_dev/' + p[0] + '?mock=1&late=1' + (p[0] === 'research' ? '&s=NVDA' : '')); d = w.document;
+    await wait(300);
+    var inner = root().querySelectorAll('[data-id]').length - p[1];
+    var old = d.querySelector('script[src*="layout.js"]'), again = d.createElement('script');
+    await new Promise(function (ok) { again.onload = ok; again.src = old.getAttribute('src'); d.body.appendChild(again); });
+    var buttons = d.querySelectorAll('header .edit');
+    buttons[buttons.length - 1].click(); await wait(50);
+    t.eq([root().classList.contains('lay-on'), d.querySelectorAll('.cover').length], [true, p[1]], p[0] + ': only the ' + p[1] + ' panels get a cover (' + inner + ' other elements on the page carry data-id)');
   }
   t.eq(Pages.errors, [], 'no script errors on the pages');
 });
