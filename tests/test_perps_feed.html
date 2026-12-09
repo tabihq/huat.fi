@@ -109,6 +109,21 @@ test('order book: a snapshot, then only the changed levels', async function (t) 
   t.eq(got[0].asks, [{ price: 10.05, size: 4 }, { price: 10.1, size: 1 }, { price: 10.2, size: 2 }], 'asks lowest first, cut to the depth asked for');
   stop();
   t.eq(subs(s, 'unsubscribe', 'book').length, 1, 'let go');
+  var deep = REAL.watchBook('AAA', 80, function () {}), deeper = REAL.watchBook('AAA', 300, function () {});
+  t.eq(subs(s, 'subscribe', 'book').slice(-2).map(function (m) { return m.params.depth; }), [100, 500], 'a deeper book is asked for at the next depth the server offers');
+  t.eq(subs(s, 'unsubscribe', 'book').pop().params.depth, 100, 'after the smaller one was let go');
+  deeper();
+  t.eq(subs(s, 'subscribe', 'book').pop().params.depth, 100, 'and the smaller one again when the deep watcher leaves');
+  deep();
+  var seen = [], many = [], stop2 = REAL.watchBook('AAA', 25, function (b) { seen.push(b); });
+  for (var i = 0; i < 25; i++) many.push({ price: (90 - i) / 10, qty: 1 });
+  s.say({ channel: 'book', type: 'snapshot', data: [{ symbol: 'PF_AAAUSD', bids: many, asks: [{ price: 10, qty: 1 }] }] });
+  s.say({ channel: 'book', type: 'update', data: [{ symbol: 'PF_AAAUSD', bids: [{ price: 9.5, qty: 2 }], asks: [] }] });
+  s.say({ channel: 'book', type: 'update', data: [{ symbol: 'PF_AAAUSD', bids: [{ price: 9.5, qty: 0 }], asks: [] }] });
+  await wait(400);
+  var last = seen.pop().bids;
+  t.eq([last.length, last[0].price, last[last.length - 1].price], [24, 9, 6.7], 'a level pushed beyond the depth is forgotten, as the server forgets it');
+  stop2();
 });
 
 test('trades, newest first', function (t) {

@@ -119,6 +119,34 @@ test('a 10x short on another contract, closed with a profit; limits and refusals
   t.eq(Pages.errors, [], 'no errors on the page');
 });
 
+test('the order book: one side only and price steps, as in Spot mode', async function (t) {
+  await openPerps('&m=perps&s=BTC');
+  set('BTC', 40000);
+  function shown(kind) { return Array.prototype.filter.call(d.querySelectorAll('#tr-book .dk-lv.dk-' + kind), function (x) { return !x.hidden; }); }
+  function levels(kind) { return shown(kind).length; }
+  function prices(kind) { return shown(kind).map(function (x) { return Number(x.dataset.price); }); }
+  await wait(300);
+  t.eq([levels('ask'), levels('bid'), $('tr-book-side').hidden], [10, 10, false], 'ten levels a side on the designed page, and the side buttons are there');
+  d.querySelector('#tr-book-side [data-side="bids"]').click(); await wait(150);
+  t.eq([levels('ask'), levels('bid'), /Spread/.test(d.querySelector('#tr-book .dk-spread').textContent), localStorage.getItem('huat.beta.trade.book')], [0, 20, true, 'bids'], 'bids only: they take the whole height, the spread stays, the choice is kept');
+  d.querySelector('#tr-book-side [data-side="asks"]').click(); await wait(150);
+  t.eq([levels('ask'), levels('bid')], [20, 0], 'asks only');
+  d.querySelector('#tr-book-side [data-side="both"]').click(); await wait(150);
+  t.eq([levels('ask'), levels('bid')], [10, 10], 'and both again');
+  var sel = $('tr-book-step'), opts = Array.prototype.map.call(sel.options, function (o) { return o.value; });
+  t.eq([sel.hidden, opts], [false, ['0.1', '1', '10', '100']], 'the step selector offers the tick and tens of it');
+  var fine = prices('bid');
+  sel.value = '100'; sel.dispatchEvent(new Event('change')); await wait(400);
+  var bp = prices('bid'), ap = prices('ask').sort(function (a, b) { return a - b; });   // the page lists the highest ask first
+  t.eq([bp.slice(0, 3), ap.slice(0, 3), localStorage.getItem('huat.beta.trade.pstep.BTC')], [[40000, 39900, 39800], [40000, 40100, 40200], '100'], 'with a step of 100 the rows are 100 apart, bids rounded down and asks up, and the step is kept for the contract');
+  var second = shown('bid')[1].children[1].textContent;
+  t.ok(Number(second.split(',').join('')) > Number(shown('bid')[0].children[1].textContent.split(',').join('')), 'a merged row holds the sizes of all its levels: ' + second);
+  shown('bid')[1].click(); await wait(50);
+  sel.value = '0.1'; sel.dispatchEvent(new Event('change')); await wait(300);
+  t.eq([levels('bid'), prices('bid')[1]], [10, fine[1]], 'and the finest step gives the book as it comes');
+  localStorage.removeItem('huat.beta.trade.pstep.BTC'); localStorage.removeItem('huat.beta.trade.book');
+  t.eq(Pages.errors, [], 'no script errors');
+});
 test('the Portfolio page shows the perps and counts them', async function (t) {
   w = await Pages.open('/_dev/portfolio?mock=1'); d = w.document;
   var P = w.HuatPaper, X = w.HuatPerps;
