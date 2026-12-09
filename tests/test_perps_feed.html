@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Perps feed</title>
+<style>body { background: #0A0B0E; color: #F3F4F6; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }</style>
+<h1>Perps feed</h1>
+<pre id="out">running…</pre>
+<script src="harness.js"></script>
+<script>
+// No test here contacts anybody: the real feed code talks to a made-up socket, and every message below was written by
+// hand in the shape the feed uses. All names of made-up contracts, prices and rates are invented.
+var sockets = [];
+function FakeSocket(url) {
+  this.url = url; this.sent = []; this.closed = false;
+  sockets.push(this);
+}
+FakeSocket.prototype.send = function (text) { this.sent.push(JSON.parse(text)); };
+FakeSocket.prototype.close = function () { if (!this.closed) { this.closed = true; if (this.onclose) this.onclose({}); } };
+FakeSocket.prototype.open = function () { if (this.onopen) this.onopen({}); };
+FakeSocket.prototype.say = function (obj) { if (this.onmessage) this.onmessage({ data: JSON.stringify(obj) }); };
+window.WebSocket = FakeSocket;
+window.HUAT_PERPS = { mock: true };
+</script>
+<script src="/_src/perps.js"></script>
+<script>
+var SIM = window.HuatPerps;
+window.HUAT_PERPS = { mock: false };
+</script>
+<script src="/_src/perps.js"></script>
+<script>
+var REAL = window.HuatPerps;
+function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+function pair(symbol, base, pp, qp) { return { symbol: symbol, base: base, quote: 'USD', status: 'online', price_precision: pp, qty_precision: qp, qty_min: Math.pow(10, -qp), qty_increment: Math.pow(10, -qp), price_increment: Math.pow(10, -pp) }; }
+function tick(symbol, o) {
+  var d = { symbol: symbol, timestamp: '2026-01-02T03:04:05.123456789Z', bid: 99, ask: 101, bid_qty: 1, ask_qty: 2, last: 100, mark: 100.5, index: 100.2, premium: 0.003,
+    open: 95, high: 102, low: 94, vwap: 98, change: 5, change_pct: 5.26, volume: 1000, volume_quote: 100000, open_interest: 400, trades: 10, suspended: false,
+    funding_rate: 0.002, funding_rate_prediction: 0.003, relative_funding_rate: 0.00002, relative_funding_rate_prediction: 0.00003, next_funding_rate_time: '2026-01-02T04:00:00.000000000Z' };
+  for (var k in (o || {})) d[k] = o[k];
+  return d;
+}
+function subs(sock, method, channel) {
+  return sock.sent.filter(function (m) { return m.method === method && m.params && m.params.channel === channel; });
+}
+
+test('nothing is contacted before first use; then one socket, the contract list, and one look at the volumes', async function (t) {
+  t.eq(sockets.length, 0, 'loading the script opens nothing');
+  t.eq([REAL.mock, REAL.status().state, REAL.contracts()], [false, 'idle', []], 'idle and empty');
+  var ready = REAL.ready, done = false;
+  ready.then(function () { done = true; });
+  t.eq([sockets.length, sockets[0].url], [1, 'wss://uws.kraken.com/v2/public'], 'reading ready opens the public feed');
+  var s = sockets[0];
+  s.open();
+  s.say({ channel: 'status', type: 'update', data: [{ system: 'online' }] });
+  t.eq(s.sent, [{ method: 'subscribe', params: { channel: 'instrument', asset_class: 'derivatives' } }], 'asks for the derivatives instruments');
+  s.say({ channel: 'instrument', type: 'snapshot', data: { assets: [], pairs: [
+    pair('PF_XBTUSD', 'XBT', 1, 4), pair('PF_AAAUSD', 'AAA', 2, 2), pair('PF_BBBUSD', 'BBB', 4, 0),
+    pair('FF_XBTUSD_270101', 'XBT', 1, 4), { symbol: 'PF_CCCEUR', base: 'CCC', quote: 'EUR', status: 'online' }, { symbol: 'OF_X', base: 'X', quote: 'USD' }] } });
+  t.eq(REAL.contracts().map(function (c) { return c.sym; }).sort(), ['AAA', 'BBB', 'BTC'], 'only dollar perpetuals, and XBT is shown as BTC');
+  t.eq(REAL.find('btc'), { sym: 'BTC', contract: 'PF_XBTUSD', name: 'BTC', priceDp: 1, qtyDp: 4, qtyMin: 0.0001, tradable: true, volume: null }, 'a contract');
+  t.eq(subs(s, 'unsubscribe', 'instrument').length, 1, 'the instrument channel is let go once the list is in');
+  t.eq(subs(s, 'subscribe', 'ticker')[0].params, { channel: 'ticker', asset_class: 'derivatives', symbol: ['AAA', 'BBB', 'BTC'].map(function (x) { return REAL.find(x).contract; }) }, 'one look at every ticker');
+  s.say({ channel: 'ticker', type: 'snapshot', data: [tick('PF_AAAUSD', { volume_quote: 5e6 })] });
+  s.say({ channel: 'ticker', type: 'snapshot', data: [tick('PF_XBTUSD', { volume_quote: 9e8 })] });
+  s.say({ channel: 'ticker', type: 'snapshot', data: [tick('PF_BBBUSD', { volume_quote: 7e7 })] });
+  s.say({ channel: 'heartbeat' });
+  t.ok(!done, 'ready waits a moment for the volumes');
+  await ready;
+  t.eq(REAL.contracts().map(function (c) { return c.sym; }), ['BTC', 'BBB', 'AAA'], 'largest dollar volume first');
+  t.eq(subs(s, 'unsubscribe', 'ticker')[0].params.symbol.length, 3, 'and the tickers nobody watches are let go');
+  t.eq(REAL.status().state, 'live', 'live');
+});
+
+test('quotes: every figure in its place, funding as a fraction per hour', function (t) {
+  var s = sockets[0], got = [];
+  var stop = REAL.watch(['btc'], function (q) { got.push(q); });
+  t.eq(got.length, 1, 'the latest quote already seen comes at once');
+  t.eq(subs(s, 'subscribe', 'ticker').pop().params.symbol, ['PF_XBTUSD'], 'the contract is asked for');
+  s.say({ channel: 'ticker', type: 'update', data: [tick('PF_XBTUSD', { bid: 49990, ask: 50000, last: 49995, mark: 49996, index: 49980 })] });
+  var q = got[1];
+  t.eq([q.sym, q.contract, q.bid, q.ask, q.last, q.mark, q.index], ['BTC', 'PF_XBTUSD', 49990, 50000, 49995, 49996, 49980], 'prices');
+  t.eq([q.rate, q.rateNext, q.nextRate, q.time], [0.00002, 0.00003, Date.UTC(2026, 0, 2, 4), Date.UTC(2026, 0, 2, 3, 4, 5, 123)], 'the hourly rate, its forecast and the times, read from text with nanoseconds');
+  t.eq([q.tradable, q.priceDp, q.qtyDp, q.open, q.changePct, q.openInterest], [true, 1, 4, 95, 5.26, 400], 'the rest');
+  t.eq(REAL.quote('BTC'), q, 'quote() gives the latest');
+  s.say({ channel: 'ticker', type: 'update', data: [tick('PF_XBTUSD', { suspended: true })] });
+  t.eq(got[2].tradable, false, 'a suspended contract cannot trade');
+  s.say({ channel: 'ticker', type: 'update', data: [tick('PF_XBTUSD', { bid: null, suspended: false })] });
+  t.eq([got[3].tradable, got[3].bid], [false, null], 'nor one without a bid; a missing figure is null');
+  s.say({ channel: 'ticker', type: 'update', data: [tick('PF_NOPEUSD')] });
+  s.say({ method: 'subscribe', success: false, error: 'Unknown symbol: PF_NOPEUSD', result: { channel: 'ticker', symbol: 'PF_NOPEUSD' } });
+  t.eq(got.length, 4, 'unknown names and refusals are passed over');
+  stop();
+  t.eq(subs(s, 'unsubscribe', 'ticker').pop().params.symbol, ['PF_XBTUSD'], 'stopping lets the ticker go');
+  s.say({ channel: 'ticker', type: 'update', data: [tick('PF_XBTUSD')] });
+  t.eq(got.length, 4, 'and nothing more arrives');
+});
+
+test('order book: a snapshot, then only the changed levels', async function (t) {
+  var s = sockets[0], got = [];
+  var stop = REAL.watchBook('AAA', 3, function (b) { got.push(b); });
+  t.eq(subs(s, 'subscribe', 'book').pop().params, { channel: 'book', asset_class: 'derivatives', symbol: ['PF_AAAUSD'], depth: 25 }, 'asked for');
+  s.say({ channel: 'book', type: 'snapshot', data: [{ symbol: 'PF_AAAUSD', bids: [{ price: 9.9, qty: 5 }, { price: 9.8, qty: 6 }, { price: 9.7, qty: 7 }, { price: 9.6, qty: 8 }],
+    asks: [{ price: 10.1, qty: 1 }, { price: 10.2, qty: 2 }, { price: 10.3, qty: 3 }], checksum: 1, timestamp: '2026-01-02T03:04:05.000000000Z' }] });
+  s.say({ channel: 'book', type: 'update', data: [{ symbol: 'PF_AAAUSD', bids: [{ price: 9.9, qty: 0 }], asks: [{ price: 10.05, qty: 4 }], timestamp: '2026-01-02T03:04:06.000000000Z' }] });
+  s.say({ channel: 'book', type: 'update', data: [{ symbol: 'PF_AAAUSD', bids: [{ price: 9.8, qty: 60 }], asks: [] }] });
+  t.eq(got.length, 0, 'several messages at once are collected');
+  await wait(400);
+  t.eq(got.length, 1, 'and drawn once');
+  t.eq(got[0].bids, [{ price: 9.8, size: 60 }, { price: 9.7, size: 7 }, { price: 9.6, size: 8 }], 'bids highest first: a level with size 0 is gone, a changed one replaced');
+  t.eq(got[0].asks, [{ price: 10.05, size: 4 }, { price: 10.1, size: 1 }, { price: 10.2, size: 2 }], 'asks lowest first, cut to the depth asked for');
+  stop();
+  t.eq(subs(s, 'unsubscribe', 'book').length, 1, 'let go');
+});
+
+test('trades, newest first', function (t) {
+  var s = sockets[0], got = [];
+  var stop = REAL.watchTrades('BBB', function (list) { got.push(list); });
+  s.say({ channel: 'trade', type: 'update', data: [
+    { symbol: 'PF_BBBUSD', side: 'buy', price: 0.5, qty: 100, ord_type: 'market', trade_id: 1, timestamp: '2026-01-02T03:04:05.000000000Z' },
+    { symbol: 'PF_BBBUSD', side: 'sell', price: 0.49, qty: 40, ord_type: 'limit', trade_id: 2, timestamp: '2026-01-02T03:04:06.500000000Z' },
+    { symbol: 'PF_AAAUSD', side: 'sell', price: 10, qty: 1, trade_id: 3, timestamp: '2026-01-02T03:04:06.000000000Z' }] });
+  t.eq(got, [[{ time: Date.UTC(2026, 0, 2, 3, 4, 6, 500), price: 0.49, size: 40, side: 'sell' }, { time: Date.UTC(2026, 0, 2, 3, 4, 5), price: 0.5, size: 100, side: 'buy' }]], 'only this contract, newest first');
+  stop();
+});
+
+test('a dropped connection is opened again and everything watched is asked for again', async function (t) {
+  var s = sockets[0], states = [], got = [];
+  var stopS = REAL.onStatus(function (st) { states.push(st.state); });
+  var stop = REAL.watch(['AAA'], function (q) { got.push(q); });
+  var stopB = REAL.watchBook('BTC', 5, function () {});
+  s.close();
+  t.eq([states[0], REAL.status().state], ['offline', 'offline'], 'the page hears that the feed is gone');
+  await wait(1300);
+  t.eq(sockets.length, 2, 'a new socket after about a second');
+  var s2 = sockets[1];
+  s2.open();
+  t.eq(subs(s2, 'subscribe', 'instrument').length, 0, 'the contract list is not asked for twice');
+  t.eq([subs(s2, 'subscribe', 'ticker')[0].params.symbol, subs(s2, 'subscribe', 'book')[0].params.symbol], [['PF_AAAUSD'], ['PF_XBTUSD']], 'the watched ticker and book are asked for again');
+  s2.say({ channel: 'ticker', type: 'snapshot', data: [tick('PF_AAAUSD', { mark: 12 })] });
+  t.eq([got[got.length - 1].mark, states[states.length - 1]], [12, 'live'], 'prices flow again');
+  stop(); stopB(); stopS();
+});
+
+test('simulated mode contacts nobody and can be steered', async function (t) {
+  var before = sockets.length, got = [], books = [], trades = [];
+  t.eq(SIM.mock, true, 'mock');
+  await SIM.ready;
+  t.eq(SIM.contracts().map(function (c) { return c.sym; }).slice(0, 3), ['BTC', 'ETH', 'SOL'], 'invented contracts, largest first');
+  t.ok(SIM.contracts().every(function (c) { return c.contract.indexOf('MOCK_') === 0; }), 'none carries a real contract name');
+  var stop = SIM.watch(['BTC', 'SOL'], function (q) { got.push(q); });
+  t.eq(got.map(function (q) { return q.sym; }), ['BTC', 'SOL'], 'a first quote for each at once');
+  t.ok(got[0].bid < got[0].mark && got[0].mark < got[0].ask && got[0].rate !== null && got[0].nextRate > got[0].time, 'a whole quote');
+  SIM.mockControl.set('BTC', { mark: 50000, index: 49900, rate: 0.0003, spread: 0 });
+  var q = got[got.length - 1];
+  t.eq([q.sym, q.mark, q.index, q.rate, q.bid, q.ask], ['BTC', 50000, 49900, 0.0003, 50000, 50000], 'set() puts the figures exactly there');
+  var stopB = SIM.watchBook('BTC', 4, function (b) { books.push(b); });
+  var stopT = SIM.watchTrades('BTC', function (l) { trades.push(l); });
+  t.eq([books[0].bids.length, books[0].asks.length, books[0].bids[0].price <= 50000, books[0].asks[0].price >= 50000], [4, 4, true, true], 'a book around the mark');
+  var t0 = q.time;
+  SIM.mockControl.step(3600000);
+  q = SIM.quote('BTC');
+  t.eq([q.mark, q.time - t0 >= 3600000, trades.length], [50000, true, 1], 'step() moves the clock an hour on, sends a round, and a held price stays');
+  await wait(1200);
+  t.eq(SIM.quote('BTC').mark, 50000, 'held while the simulation runs');
+  t.ok(SIM.quote('SOL').mark !== got[1].mark, 'while the others move by themselves');
+  stop(); stopB(); stopT();
+  t.eq(sockets.length, before, 'no socket was opened for any of it');
+});
+</script>
+</html>
