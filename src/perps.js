@@ -80,6 +80,12 @@
     if (!trades.length) return;
     tradeFns.slice().forEach(function (w) { if (w.sym === sym) call(w.fn, trades.slice()); });
   }
+  var DEPTHS = [25, 100, 500, 1000];                       // the book depths the server offers, from 25 up
+  function bookDepth(sym) {                                // the smallest of them that covers every watcher of this contract
+    var most = 1;
+    bookFns.forEach(function (w) { if (w.sym === sym && w.depth > most) most = w.depth; });
+    return DEPTHS.filter(function (d) { return d >= most; })[0] || 1000;
+  }
   function wantedSyms(kind) {
     var out = [];
     (kind === 'ticker' ? quoteFns : kind === 'book' ? bookFns : tradeFns).forEach(function (w) {
@@ -111,9 +117,9 @@
   }
   function simBook(sym) {
     var c = bySym[sym], s = sim.state[sym], step = Math.pow(10, -c.priceDp) * 5, bids = [], asks = [];
-    for (var i = 0; i < 25; i++) {
+    for (var i = 0, n = bookDepth(sym); i < n; i++) {
       var size = Math.max(c.qtyMin, Math.round((1 + (i * 7 % 5)) * 400 / s.mark * Math.pow(10, c.qtyDp)) / Math.pow(10, c.qtyDp));
-      bids.push({ price: s.mark - s.spread / 2 - i * step, size: size });
+      if (s.mark - s.spread / 2 - i * step > 0) bids.push({ price: s.mark - s.spread / 2 - i * step, size: size });
       asks.push({ price: s.mark + s.spread / 2 + i * step, size: size });
     }
     return { bids: bids, asks: asks, time: simNow() };
@@ -185,15 +191,23 @@
     if (!wsOpen || !gotList) return;
     ['ticker', 'book', 'trade'].forEach(function (kind) {
       var want = {}, add = [], drop = [];
-      wantedSyms(kind).forEach(function (s) { want[bySym[s].contract] = 1; });
+      wantedSyms(kind).forEach(function (s) { want[bySym[s].contract] = kind === 'book' ? bookDepth(s) : 1; });
+      if (kind === 'book') {       // every request carries its depth, and a contract leaves its old depth before it asks for a new one
+        Object.keys(sent.book).forEach(function (c) {
+          if (want[c] === sent.book[c]) return;
+          ask('unsubscribe', 'book', [c], { depth: sent.book[c] });
+          delete sent.book[c]; delete books[c];
+        });
+        Object.keys(want).forEach(function (c) { if (!own(sent.book, c)) { sent.book[c] = want[c]; ask('subscribe', 'book', [c], { depth: want[c] }); } });
+        return;
+      }
       Object.keys(want).forEach(function (c) { if (!own(sent[kind], c)) { add.push(c); sent[kind][c] = 1; } });
       Object.keys(sent[kind]).forEach(function (c) {
         if (own(want, c) || (kind === 'ticker' && volTimer)) return;      // while volumes are being collected every ticker stays
         drop.push(c); delete sent[kind][c];
-        if (kind === 'book') delete books[c];
       });
-      ask('subscribe', kind, add, kind === 'book' ? { depth: 25 } : null);
-      ask('unsubscribe', kind, drop, kind === 'book' ? { depth: 25 } : null);
+      ask('subscribe', kind, add, null);
+      ask('unsubscribe', kind, drop, null);
     });
   }
   function finishReady() { if (readyDone) { var f = readyDone; readyDone = null; f(); } }
@@ -238,7 +252,7 @@
   }
   function levels(map, desc) {
     return Object.keys(map).map(function (k) { return { price: parseFloat(k), size: map[k] }; })
-      .sort(function (a, b) { return desc ? b.price - a.price : a.price - b.price; }).slice(0, 25);
+      .sort(function (a, b) { return desc ? b.price - a.price : a.price - b.price; });
   }
   function onBook(d, snapshot) {
     var c = d && own(byContract, d.symbol) ? byContract[d.symbol] : null;
@@ -250,6 +264,11 @@
         if (price === null) return;
         if (qty === null || qty <= 0) delete b[side][price]; else b[side][price] = qty;
       });
+    });
+    var depth = sent.book[c.contract] || 25;       // the server keeps this many levels a side and says nothing more about the rest: drop them
+    ['bids', 'asks'].forEach(function (side) {
+      var keys = Object.keys(b[side]);
+      if (keys.length > depth) keys.sort(function (x, y) { return side === 'bids' ? y - x : x - y; }).slice(depth).forEach(function (k) { delete b[side][k]; });
     });
     b.time = time(d.timestamp) || Date.now();
     if (bookDue[c.contract]) return;
@@ -370,7 +389,7 @@
   function watchBook(sym, depth, fn) {
     if (typeof depth === 'function') { fn = depth; depth = 12; }
     if (typeof fn !== 'function') return function () {};
-    var w = { sym: upper(sym), depth: Math.max(1, Math.min(25, depth | 0 || 12)), fn: fn };
+    var w = { sym: upper(sym), depth: Math.max(1, Math.min(1000, depth | 0 || 12)), fn: fn };
     bookFns.push(w);
     changed();
     if (mock && own(bySym, w.sym)) { var b = simBook(w.sym); call(fn, { sym: w.sym, bids: b.bids.slice(0, w.depth), asks: b.asks.slice(0, w.depth), time: b.time }); }

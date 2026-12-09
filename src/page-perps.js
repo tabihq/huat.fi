@@ -70,7 +70,7 @@
       stat('Funding / hour', 'pp-rate', '', 'Above zero: longs pay shorts. Below zero: shorts pay longs.'),
       stat('Next rate in', 'pp-next', '', 'The funding rate is set again every hour.'),
       stat('Volume 24 h', 'pp-vol', ''));
-    ['tr-token', 'tr-research', 'tr-star', 'tr-watch', 'tr-book-step', 'tr-book-side', 'tr-margin', 'tr-token-note', 'tr-form'].forEach(function (id) { var n = $(id); if (n) { n.hidden = true; n.style.display = 'none'; } });
+    ['tr-token', 'tr-research', 'tr-star', 'tr-watch', 'tr-margin', 'tr-token-note', 'tr-form'].forEach(function (id) { var n = $(id); if (n) { n.hidden = true; n.style.display = 'none'; } });
     setText($('tr-cls'), 'Perp');
     var head = document.querySelector('#tr [data-id="chart"] .box-h b');
     if (head) { setText(head, 'Spot price'); head.title = 'The candles are the coin\'s ordinary (spot) price: a browser cannot read the perp\'s own history. The lines are your entry, liquidation price and waiting orders.'; }
@@ -132,32 +132,108 @@
   }
 
   // ---------------------------------------------------------------- order book and trades, from the feed
-  function drawBook(b) {
-    var box = $('tr-book'), n = 10;
-    if (!s.bookRows) {
-      box.textContent = '';
-      box.appendChild(el('div', { class: 'dk-book-h' }, el('span', { text: 'Price' }), el('span', { text: 'Size' }), el('span', { text: 'Total' })));
-      s.bookRows = { asks: [], bids: [] };
-      var row = function (kind) {
-        var r = el('button', { type: 'button', class: 'dk-lv dk-' + kind, title: 'Use this price as the limit', on: { click: function () { if (r.dataset.price) usePrice(parseFloat(r.dataset.price)); } } }, el('span'), el('span'), el('span'));
-        return r;
-      };
-      var k;
-      for (k = 0; k < n; k++) s.bookRows.asks.unshift(row('ask'));
-      s.bookRows.asks.slice().reverse().forEach(function (r) { box.appendChild(r); });
-      s.spreadRow = el('div', { class: 'dk-spread' }, el('span', { text: 'Spread' }), el('span', { text: DASH }));
-      box.appendChild(s.spreadRow);
-      for (k = 0; k < n; k++) { var r2 = row('bid'); s.bookRows.bids.push(r2); box.appendChild(r2); }
+  // The book works as in Spot mode. It shows both sides, or only the bids or only the asks (the choice is shared with
+  // Spot mode). In a panel whose size the visitor set it shows as many price levels as fit, and asks the feed for a
+  // deeper book only when it needs one. Levels can be merged into price steps of a chosen size: bids round down and
+  // asks round up, so a merged row never promises a better price than the book holds. The step is kept per contract.
+  var DEPTHS = [25, 100], SIDES = { both: 1, bids: 1, asks: 1 }, bookTimer = 0;
+  function bookSide() { var v = pref('book'); return SIDES[v] ? v : 'both'; }
+  function bookRoom() {   // price levels to show on each side that is shown
+    var box = $('tr-book'), both = bookSide() === 'both';
+    if (!box.closest('.lay-on')) return both ? 10 : 20;
+    var one = s.bookRows && (s.bookRows.asks[0] || s.bookRows.bids[0]), rowH = (one && one.offsetHeight) || 18;
+    var fixed = 14 + (s.spreadRow ? s.spreadRow.offsetHeight : 22) + (box.firstChild && box.firstChild.offsetHeight ? box.firstChild.offsetHeight : 22);
+    var n = Math.floor((box.parentNode.clientHeight - fixed) / rowH);
+    return Math.max(3, Math.min(100, both ? Math.floor(n / 2) : n));
+  }
+  function watchBookAt(depth) {
+    if (s.bookStop) s.bookStop();
+    var mine = s.sym;
+    s.bookDepth = depth;
+    s.bookStop = X.watchBook(mine, depth, function (b) { if (s.sym === mine) drawBook(b); });
+  }
+  function drawSide() {
+    var side = bookSide();
+    Array.prototype.forEach.call($('tr-book-side').querySelectorAll('button[data-side]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-side') === side)); });
+  }
+  function buildBook(n) {
+    var box = $('tr-book'), side = bookSide();
+    box.textContent = '';
+    box.appendChild(el('div', { class: 'dk-book-h' }, el('span', { text: 'Price' }), el('span', { text: 'Size' }), el('span', { text: 'Total' })));
+    s.bookRows = { asks: [], bids: [] };
+    s.bookN = n; s.bookShown = side;
+    function row(kind) {
+      var r = el('button', { type: 'button', class: 'dk-lv dk-' + kind, title: 'Use this price as the limit', on: { click: function () { if (r.dataset.price) usePrice(parseFloat(r.dataset.price)); } } }, el('span'), el('span'), el('span'));
+      return r;
     }
+    var k;
+    if (side !== 'bids') for (k = 0; k < n; k++) s.bookRows.asks.unshift(row('ask'));
+    s.bookRows.asks.slice().reverse().forEach(function (r) { box.appendChild(r); });      // highest ask on top, lowest next to the spread
+    s.spreadRow = el('div', { class: 'dk-spread' }, el('span', { text: 'Spread' }), el('span', { text: DASH }));
+    box.appendChild(s.spreadRow);
+    if (side !== 'asks') for (k = 0; k < n; k++) { var r2 = row('bid'); s.bookRows.bids.push(r2); box.appendChild(r2); }
+    s.bookNote = el('p', { class: 'dk-empty', hidden: true });
+    box.appendChild(s.bookNote);
+  }
+  function bookSteps(price) {   // the contract's own tick, then tens of it, while a step is small against the price and at most 1000
+    var tick = Math.pow(10, -dp()), out = [tick];
+    for (var st = tick * 10; st <= 1000.0001 && st <= price * 0.02; st *= 10) out.push(st);
+    return out.map(function (x) { return Number(x.toPrecision(6)); });
+  }
+  function bookStep() {
+    var v = parseFloat(pref('pstep.' + s.sym)), tick = Math.pow(10, -dp());
+    return v > tick * 1.5 && v <= 1000 ? v : 0;   // 0: the book as it comes
+  }
+  function grouped(levels, step, up) {
+    if (!step) return levels;
+    var out = [], last = null;
+    levels.forEach(function (lv) {
+      var q = lv.price / step, price = Number(((up ? Math.ceil(q - 1e-9) : Math.floor(q + 1e-9)) * step).toFixed(dp()));
+      if (last && last.price === price) last.size += lv.size; else { last = { price: price, size: lv.size }; out.push(last); }
+    });
+    return out;
+  }
+  function drawSteps(price) {
+    var sel = $('tr-book-step'), steps = bookSteps(price), now = bookStep(), key = 'perp:' + s.sym + ':' + steps.join(',');
+    if (steps.indexOf(now) < 0) now = steps[0];
+    if (sel.getAttribute('data-for') !== key) {
+      sel.setAttribute('data-for', key);
+      sel.replaceChildren.apply(sel, steps.map(function (st) { return el('option', { value: String(st), text: F.price(st, st < 1 ? dp() : 0) }); }));
+    }
+    sel.value = String(now);
+    sel.hidden = steps.length < 2;
+    return now === steps[0] ? 0 : now;
+  }
+  function bookAgain() {   // the panel changed size
+    clearTimeout(bookTimer);
+    bookTimer = setTimeout(function () { if (s.lastBook && s.lastBook.sym === s.sym) drawBook(s.lastBook); }, 120);
+  }
+  $('tr-book-side').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-side]');
+    if (!b) return;
+    pref('book', b.getAttribute('data-side')); drawSide();
+    if (s.lastBook) drawBook(s.lastBook);
+  });
+  $('tr-book-step').addEventListener('change', function () { pref('pstep.' + s.sym, $('tr-book-step').value); if (s.lastBook) drawBook(s.lastBook); });
+  window.addEventListener('resize', bookAgain);
+  drawSide();
+  function drawBook(b) {
+    s.lastBook = b;
+    var n = bookRoom();
+    if (!s.bookRows || n !== s.bookN || s.bookShown !== bookSide()) buildBook(n);
+    var top = (b.bids[0] || b.asks[0] || {}).price || 0, step = top ? drawSteps(top) : 0;
+    var g = { bids: grouped(b.bids, step, false), asks: grouped(b.asks, step, true) };
+    var need = step ? 500 : DEPTHS.filter(function (x) { return x >= n; })[0] || 100;   // merged rows need a deep book
+    if (need !== s.bookDepth && s.bookStop) watchBookAt(need);
     var max = 0, sums = { asks: [], bids: [] };
     ['asks', 'bids'].forEach(function (side) {
       var sum = 0;
-      b[side].slice(0, n).forEach(function (lv) { sum += lv.size; sums[side].push(sum); });
-      if (sum > max) max = sum;
+      g[side].slice(0, n).forEach(function (lv) { sum += lv.size; sums[side].push(sum); });
+      if (sum > max && s.bookRows[side].length) max = sum;
     });
     ['asks', 'bids'].forEach(function (side) {
       s.bookRows[side].forEach(function (r, k) {
-        var lv = b[side][k];
+        var lv = g[side][k];
         r.hidden = !lv;
         if (!lv) { r.dataset.price = ''; return; }
         r.dataset.price = String(lv.price);
@@ -169,6 +245,8 @@
     });
     var bid = b.bids[0], ask = b.asks[0];
     setText(s.spreadRow.children[1], bid && ask ? F.price(ask.price - bid.price, dp()) + ' (' + ((ask.price - bid.price) / ask.price * 100).toFixed(3) + '%)' : DASH);
+    s.bookNote.hidden = !!(bid || ask);
+    setText(s.bookNote, bid || ask ? '' : 'No bids or asks right now.');
   }
   function drawTape() {
     var body = $('tr-tape');
@@ -376,7 +454,8 @@
     if (c.sym === s.sym) return true;
     s.stops.forEach(function (stop) { stop(); });
     s.stops = [];
-    s.sym = c.sym; s.c = c; s.candles = []; s.tape = []; s.lastShown = 0; s.chartError = ''; s.bookRows = null;
+    if (s.bookStop) { s.bookStop(); s.bookStop = null; }
+    s.sym = c.sym; s.c = c; s.candles = []; s.tape = []; s.lastShown = 0; s.chartError = ''; s.bookRows = null; s.lastBook = null; s.bookDepth = 0;
     $('pp-pick').value = c.sym;
     pref('perp', c.sym);
     try {
@@ -390,7 +469,7 @@
     if (s.chart) { s.chart.destroy(); s.chart = null; $('tr-chart').appendChild(el('p', { class: 'dk-loading', text: 'Loading prices.' })); }
     watchQuotes();
     var mine = c.sym;
-    s.stops.push(X.watchBook(mine, 10, function (b) { if (s.sym === mine) drawBook(b); }));
+    watchBookAt(bookStep() ? 500 : 25);
     s.stops.push(X.watchTrades(mine, function (list) { if (s.sym !== mine) return; s.tape = list.concat(s.tape).slice(0, 100); drawTape(); }));
     return loadCandles();
   }
